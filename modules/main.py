@@ -102,35 +102,6 @@ async def start(bot, m: Message):
             else:
                 await start_message.edit_text(text, reply_markup=reply_markup, disable_web_page_preview=True)
 
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Initializing Uploader bot... 🤖\n\n"
-            f"Progress: [⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️] 0%\n\n"
-        )
-
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Loading features... ⏳\n\n"
-            f"Progress: [🟥🟥🟥⬜️⬜️⬜️⬜️⬜️⬜️⬜️] 25%\n\n"
-        )
-
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"This may take a moment, sit back and relax! 😊\n\n"
-            f"Progress: [🟧🟧🟧🟧🟧⬜️⬜️⬜️⬜️⬜️] 50%\n\n"
-        )
-
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Checking subscription status... 🔍\n\n"
-            f"Progress: [🟨🟨🟨🟨🟨🟨🟨🟨⬜️⬜️] 75%\n\n"
-        )
-
-        await asyncio.sleep(1)
         is_authorized = db.is_user_authorized(user_id, bot_username)
         is_admin = db.is_admin(user_id)
 
