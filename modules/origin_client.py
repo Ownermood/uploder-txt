@@ -1388,6 +1388,75 @@ class OriginClient:
             return fallback.strip()
         return fallback
 
+    @staticmethod
+    def _is_valid_media_segment(data: bytes) -> bool:
+        if not data or len(data) < 16:
+            return False
+        # MPEG-TS sync byte 0x47 every 188 bytes
+        if len(data) >= 377 and data[0] == 0x47 and data[188] == 0x47 and data[376] == 0x47:
+            return True
+        if len(data) >= 189 and data[0] == 0x47 and data[188] == 0x47:
+            return True
+        # fMP4 / MP4 boxes
+        head = data[:32]
+        if any(tag in head for tag in (b"ftyp", b"moof", b"styp", b"sidx", b"mdat", b"moov")):
+            return True
+        # ID3 / AAC ADTS audio / Matroska
+        if data[:3] == b"ID3":
+            return True
+        if data[0] == 0xFF and (data[1] & 0xF0) == 0xF0:
+            return True
+        if data[:4] == b"\x1a\x45\xdf\xa3":
+            return True
+        return False
+
+    @staticmethod
+    def _candidate_keys_from_bytes(apk_key: bytes, f: bytes) -> list[bytes]:
+        cands: list[bytes] = []
+        if not f:
+            return cands
+        if len(f) == 16:
+            cands.append(f)
+            return cands
+        # 32-char ASCII hex key
+        stripped = f.strip()
+        if len(stripped) == 32 and re.fullmatch(rb"[0-9a-fA-F]{32}", stripped):
+            cands.append(bytes.fromhex(stripped.decode("ascii")))
+        # Standard Spayee 48-byte wrapped key
+        if len(f) >= 48 and apk_key and len(apk_key) in (16, 24, 32):
+            try:
+                s1 = AES.new(apk_key, AES.MODE_ECB).decrypt(f[0:16])
+                cands.append(AES.new(s1, AES.MODE_ECB).decrypt(f[32:48]))
+                cands.append(AES.new(s1, AES.MODE_ECB).decrypt(f[16:32]))
+                cands.append(s1)
+            except Exception:
+                pass
+            try:
+                cands.append(AES.new(apk_key, AES.MODE_CBC, f[16:32]).decrypt(f[32:48]))
+            except Exception:
+                pass
+            try:
+                cands.append(AES.new(apk_key, AES.MODE_ECB).decrypt(f[32:48]))
+            except Exception:
+                pass
+        elif len(f) >= 32 and apk_key and len(apk_key) in (16, 24, 32):
+            try:
+                s1 = AES.new(apk_key, AES.MODE_ECB).decrypt(f[0:16])
+                cands.append(AES.new(s1, AES.MODE_ECB).decrypt(f[16:32]))
+                cands.append(s1)
+            except Exception:
+                pass
+        if len(f) >= 16:
+            cands.append(f[0:16])
+        # Deduplicate while preserving order
+        seen: set[bytes] = set()
+        out: list[bytes] = []
+        for k in cands:
+            if len(k) == 16 and k not in seen:
+                seen.add(k)
+                out.append(k)
+        return out
+
     def _decrypt_m3u8(
         self,
         apk_key: bytes,
@@ -1422,28 +1491,27 @@ class OriginClient:
                 except Exception:
                     return False
 
-        key_cache: dict[str, bytes] = {}
+        raw_key_cache: dict[str, bytes] = {}
+        key_cache: dict[str, list[bytes]] = {}
 
-        def derive_key(key_uri: str) -> bytes:
+        def fetch_key_candidates(key_uri: str) -> list[bytes]:
             full_uri = urllib.parse.urljoin(m3u8_url, key_uri)
             if full_uri in key_cache:
                 return key_cache[full_uri]
             f = self.fetch_bytes(full_uri, retries=4, timeout=25)
-            if len(f) == 16:
-                derived = f
-            else:
-                s1 = AES.new(apk_key, AES.MODE_ECB).decrypt(f[0:16])
-                derived = AES.new(s1, AES.MODE_ECB).decrypt(f[32:48])
-            key_cache[full_uri] = derived
-            return derived
+            raw_key_cache[full_uri] = f
+            cands = self._candidate_keys_from_bytes(apk_key, f)
+            key_cache[full_uri] = cands
+            return cands
 
-        cur_key: Optional[bytes] = None
+        cur_key_uri: Optional[str] = None
+        cur_cands: Optional[list[bytes]] = None
         cur_iv: Optional[bytes] = None
         media_seq = 0
         init_map_uri: Optional[str] = None
-        init_map_key: Optional[bytes] = None
+        init_map_cands: Optional[list[bytes]] = None
         init_map_iv: Optional[bytes] = None
-        segs: list[tuple[str, Optional[bytes], Optional[bytes]]] = []
+        segs: list[tuple[str, Optional[str], Optional[list[bytes]], Optional[bytes]]] = []
 
         for line in txt.splitlines():
             line = line.strip()
@@ -1458,11 +1526,12 @@ class OriginClient:
                 mm = re.search(r'URI="([^"]+)"', line)
                 if mm and not init_map_uri:
                     init_map_uri = mm.group(1)
-                    init_map_key = cur_key
+                    init_map_cands = cur_cands
                     init_map_iv = cur_iv
             elif line.startswith("#EXT-X-KEY"):
                 if "METHOD=NONE" in line.upper():
-                    cur_key = None
+                    cur_key_uri = None
+                    cur_cands = None
                     cur_iv = None
                     continue
                 if "SAMPLE-AES" in line.upper() or "WIDEVINE" in line.upper() or "EDEF8BA9" in line.upper():
@@ -1470,25 +1539,71 @@ class OriginClient:
                 km = re.search(r'URI="([^"]+)"', line)
                 im = re.search(r'IV=0x([0-9a-fA-F]+)', line)
                 if km:
-                    cur_key = derive_key(km.group(1))
+                    cur_key_uri = urllib.parse.urljoin(m3u8_url, km.group(1))
+                    cur_cands = fetch_key_candidates(km.group(1))
                 if im:
                     cur_iv = bytes.fromhex(im.group(1).zfill(32))
             elif not line.startswith("#"):
-                segs.append((line, cur_key, cur_iv))
+                segs.append((line, cur_key_uri, cur_cands, cur_iv))
 
         if not segs:
             return False
 
+        # Auto-validate decryption on segment 0 (and pick winning key candidate if multiple exist)
+        verified_key: dict[str, Optional[bytes]] = {}
+        first_seg_bytes: Optional[bytes] = None
+        seg0_name, seg0_kuri, seg0_cands, seg0_iv = segs[0]
+        seg0_raw = self.fetch_bytes(urllib.parse.urljoin(m3u8_url, seg0_name), retries=4, timeout=30)
+
+        if seg0_cands:
+            iv0 = seg0_iv if seg0_iv else media_seq.to_bytes(16, "big")
+            # 1. Check if segment is already plaintext media
+            if self._is_valid_media_segment(seg0_raw):
+                verified_key[seg0_kuri or ""] = None
+                first_seg_bytes = seg0_raw
+            else:
+                # 2. Try every candidate key (and also IV=0 fallback)
+                matched = False
+                for cand_k in seg0_cands:
+                    if len(seg0_raw) % 16 == 0:
+                        for test_iv in (iv0, b"\x00" * 16):
+                            dec = self._unpad_pkcs7(AES.new(cand_k, AES.MODE_CBC, test_iv).decrypt(seg0_raw))
+                            if self._is_valid_media_segment(dec):
+                                verified_key[seg0_kuri or ""] = cand_k
+                                first_seg_bytes = dec
+                                matched = True
+                                break
+                    if matched:
+                        break
+                if not matched:
+                    # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
+                    verified_key[seg0_kuri or ""] = seg0_cands[0]
+                    if len(seg0_raw) % 16 == 0:
+                        first_seg_bytes = self._unpad_pkcs7(AES.new(seg0_cands[0], AES.MODE_CBC, iv0).decrypt(seg0_raw))
+                    else:
+                        first_seg_bytes = seg0_raw
+        else:
+            first_seg_bytes = seg0_raw
+
+        # If neither init_map nor segment 0 looks like valid media, return False so prepare_lecture_media tries fallback!
+        if not init_map_uri and not self._is_valid_media_segment(first_seg_bytes or b""):
+            return False
+
         total_segs = len(segs)
         if on_segment_progress:
-            on_segment_progress(0, total_segs)
+            on_segment_progress(1, total_segs)
 
-        def _dl_one(item: tuple[int, tuple[str, Optional[bytes], Optional[bytes]]]) -> tuple[int, bytes]:
+        def _dl_one(item: tuple[int, tuple[str, Optional[str], Optional[list[bytes]], Optional[bytes]]]) -> tuple[int, bytes]:
             if cancel_check and cancel_check():
                 raise RuntimeError("Cancelled by user.")
-            i, (seg_name, k, iv) = item
+            i, (seg_name, kuri, cands, iv) = item
             raw = self.fetch_bytes(urllib.parse.urljoin(m3u8_url, seg_name), retries=4, timeout=30)
-            if k:
+            k: Optional[bytes] = None
+            if kuri and kuri in verified_key:
+                k = verified_key[kuri]
+            elif cands:
+                k = cands[0]
+            if k and len(raw) % 16 == 0:
                 seg_iv = iv if iv else (media_seq + i).to_bytes(16, "big")
                 clean = self._unpad_pkcs7(AES.new(k, AES.MODE_CBC, seg_iv).decrypt(raw))
             else:
@@ -1496,38 +1611,46 @@ class OriginClient:
             return i, clean
 
         pending: dict[int, bytes] = {}
-        next_to_write = 0
-        done_count = 0
+        next_to_write = 1
+        done_count = 1
 
         with open(out_ts, "wb") as out:
             # Write fMP4 init segment (#EXT-X-MAP) first so FFmpeg can parse .m4s streams!
             if init_map_uri:
                 init_raw = self.fetch_bytes(urllib.parse.urljoin(m3u8_url, init_map_uri), retries=4, timeout=25)
-                if init_map_key:
+                if init_map_cands and not self._is_valid_media_segment(init_raw) and len(init_raw) % 16 == 0:
                     m_iv = init_map_iv if init_map_iv else media_seq.to_bytes(16, "big")
-                    init_raw = self._unpad_pkcs7(AES.new(init_map_key, AES.MODE_CBC, m_iv).decrypt(init_raw))
+                    for cand_k in init_map_cands:
+                        dec_init = self._unpad_pkcs7(AES.new(cand_k, AES.MODE_CBC, m_iv).decrypt(init_raw))
+                        if self._is_valid_media_segment(dec_init):
+                            init_raw = dec_init
+                            break
                 out.write(init_raw)
 
-            with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-                futs = [pool.submit(_dl_one, pair) for pair in enumerate(segs)]
-                try:
-                    for fut in as_completed(futs):
-                        if cancel_check and cancel_check():
-                            for pending_f in futs:
-                                pending_f.cancel()
-                            raise RuntimeError("Cancelled by user.")
-                        i, clean_bytes = fut.result()
-                        pending[i] = clean_bytes
-                        while next_to_write in pending:
-                            out.write(pending.pop(next_to_write))
-                            next_to_write += 1
-                        done_count += 1
-                        if on_segment_progress:
-                            on_segment_progress(done_count, total_segs)
-                except Exception:
-                    for pending_f in futs:
-                        pending_f.cancel()
-                    raise
+            if first_seg_bytes:
+                out.write(first_seg_bytes)
+
+            if len(segs) > 1:
+                with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+                    futs = [pool.submit(_dl_one, (idx, segs[idx])) for idx in range(1, len(segs))]
+                    try:
+                        for fut in as_completed(futs):
+                            if cancel_check and cancel_check():
+                                for pending_f in futs:
+                                    pending_f.cancel()
+                                raise RuntimeError("Cancelled by user.")
+                            i, clean_bytes = fut.result()
+                            pending[i] = clean_bytes
+                            while next_to_write in pending:
+                                out.write(pending.pop(next_to_write))
+                                next_to_write += 1
+                            done_count += 1
+                            if on_segment_progress:
+                                on_segment_progress(done_count, total_segs)
+                    except Exception:
+                        for pending_f in futs:
+                            pending_f.cancel()
+                        raise
             while next_to_write in pending:
                 out.write(pending.pop(next_to_write))
                 next_to_write += 1
@@ -1602,9 +1725,6 @@ class OriginClient:
                 has_video = v_fut.result()
                 has_audio = a_fut.result()
 
-            if not has_video:
-                raise RuntimeError("Failed to download or decrypt video stream.")
-
             def _run_ffmpeg(cmd: list[str]) -> tuple[bool, str]:
                 res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 ok = res.returncode == 0 and os.path.exists(final_mp4) and os.path.getsize(final_mp4) > 0
@@ -1613,41 +1733,75 @@ class OriginClient:
 
             merged_ok = False
             last_ff_err = ""
-            if has_audio and os.path.exists(a_ts) and os.path.getsize(a_ts) > 0:
-                # 1. Instant stream copy (video + separate audio)
-                merged_ok, last_ff_err = _run_ffmpeg([
-                    "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
-                    "-i", v_ts, "-i", a_ts,
-                    "-c:v", "copy", "-c:a", "copy", "-bsf:a", "aac_adtstoasc",
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-movflags", "+faststart", "-shortest", final_mp4,
-                ])
-                # 2. Video copy + AAC audio re-encode
-                if not merged_ok:
+            if has_video and os.path.exists(v_ts) and os.path.getsize(v_ts) > 0:
+                if has_audio and os.path.exists(a_ts) and os.path.getsize(a_ts) > 0:
+                    # 1. Instant stream copy (video + separate audio)
                     merged_ok, last_ff_err = _run_ffmpeg([
                         "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
                         "-i", v_ts, "-i", a_ts,
-                        "-c:v", "copy", "-c:a", "aac",
+                        "-c:v", "copy", "-c:a", "copy", "-bsf:a", "aac_adtstoasc",
                         "-map", "0:v:0", "-map", "1:a:0",
                         "-movflags", "+faststart", "-shortest", final_mp4,
                     ])
+                    # 2. Video copy + AAC audio re-encode
+                    if not merged_ok:
+                        merged_ok, last_ff_err = _run_ffmpeg([
+                            "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
+                            "-i", v_ts, "-i", a_ts,
+                            "-c:v", "copy", "-c:a", "aac",
+                            "-map", "0:v:0", "-map", "1:a:0",
+                            "-movflags", "+faststart", "-shortest", final_mp4,
+                        ])
 
-            # 3. Single-stream fast copy (handles muxed liveclass/harvestPath where audio is already in v_ts)
-            if not merged_ok:
-                merged_ok, last_ff_err = _run_ffmpeg([
-                    "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
-                    "-i", v_ts, "-c", "copy", "-movflags", "+faststart", final_mp4,
-                ])
+                # 3. Single-stream fast copy (handles muxed liveclass/harvestPath where audio is already in v_ts)
+                if not merged_ok:
+                    merged_ok, last_ff_err = _run_ffmpeg([
+                        "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
+                        "-i", v_ts, "-c", "copy", "-movflags", "+faststart", final_mp4,
+                    ])
 
-            # 4. Ultimate fallback: copy video + re-encode audio from v_ts
+                # 4. Copy video + re-encode audio from v_ts
+                if not merged_ok:
+                    merged_ok, last_ff_err = _run_ffmpeg([
+                        "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
+                        "-i", v_ts, "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", final_mp4,
+                    ])
+
+            # 5. Direct FFmpeg HLS fallback (for standard / non-Spayee / Vimeo / Zoom / CloudFront streams)
             if not merged_ok:
-                merged_ok, last_ff_err = _run_ffmpeg([
-                    "ffmpeg", "-y", "-fflags", "+genpts+discardcorrupt",
-                    "-i", v_ts, "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", final_mp4,
-                ])
+                hdr_str = f"Referer: {self.base_url}/\r\nUser-Agent: {USER_AGENT}\r\n"
+                for direct_u in (video_url, stream_url):
+                    if not direct_u:
+                        continue
+                    merged_ok, last_ff_err = _run_ffmpeg([
+                        "ffmpeg", "-y", "-headers", hdr_str,
+                        "-i", direct_u, "-c", "copy", "-movflags", "+faststart", final_mp4,
+                    ])
+                    if merged_ok:
+                        break
+
+            # 6. Ultimate yt-dlp fallback (handles master playlists, redirects, custom HLS variants)
+            if not merged_ok:
+                for direct_u in (stream_url, video_url):
+                    if not direct_u:
+                        continue
+                    res = subprocess.run(
+                        [
+                            "yt-dlp", "--concurrent-fragments", "16", "--no-check-certificate",
+                            "--add-header", f"Referer:{self.base_url}/",
+                            "--add-header", f"User-Agent:{USER_AGENT}",
+                            "-o", final_mp4, direct_u,
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
+                    )
+                    if res.returncode == 0 and os.path.exists(final_mp4) and os.path.getsize(final_mp4) > 0:
+                        merged_ok = True
+                        break
+                    last_ff_err = (res.stderr or b"").decode("utf-8", "ignore").strip()[-240:] or last_ff_err
 
             if not merged_ok:
-                raise RuntimeError(f"FFmpeg merge failed: {last_ff_err or 'invalid stream data'}")
+                raise RuntimeError(f"Stream download/merge failed: {last_ff_err or 'invalid stream data'}")
         finally:
             for tmp in (v_ts, a_ts):
                 if os.path.exists(tmp):
