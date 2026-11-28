@@ -4,8 +4,17 @@ import sys
 import time
 import asyncio
 
-# IMPORTANT: Pyromod must initialize before any project module imports Pyrogram.
+# Keep Pyrogram's pristine MessageHandler initializer before Pyromod monkey-patches it.
+from pyrogram.handlers.message_handler import MessageHandler as _PyrogramMessageHandler
+_ORIGINAL_MESSAGE_HANDLER_INIT = _PyrogramMessageHandler.__init__
+
+# IMPORTANT: Pyromod must initialize before any project module imports Pyrogram Client.
 from pyromod import Client
+
+# Pyromod's patcher can save an already-patched initializer as old__init__ when
+# its patch module is imported more than once. Restore the true Pyrogram init so
+# resolve_future_or_callback never becomes its own original_callback.
+_PyrogramMessageHandler.old__init__ = _ORIGINAL_MESSAGE_HANDLER_INIT
 # Python 3.12+/3.14 compatibility for Pyrogram/pyromod sync-to-async wrappers
 try:
     asyncio.get_event_loop()
