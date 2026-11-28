@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Telegram compatibility dependencies
-        run: python -m pip install --disable-pip-version-check pyrofork==2.3.69 pyromod==3.1.0
+        run: python -m pip install --disable-pip-version-check pyrofork==2.3.69 && python -m pip install --disable-pip-version-check --no-deps pyromod==3.1.0
       - name: Run listener compatibility tests
         run: python -m unittest discover -s tests -v
       - name: Compile project Python files
