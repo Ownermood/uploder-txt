@@ -13,17 +13,17 @@
     "env": {
         "API_ID": {
             "description": "Enter Your API ID from my.telegram.org",
-            "value": "35190697",
+            "value": "",
             "required": true
         },
         "API_HASH": {
             "description": "Enter Your API HASH from my.telegram.org",
-            "value": "f5a027b1cae33a1e29875c43f7787678",
+            "value": "",
             "required": true
         },
         "BOT_TOKEN": {
             "description": "Enter Your Bot Token from @BotFather",
-            "value": "8801258181:AAEDj-VMZNLvYTiCnB-5x_orNJ4vnC1aiYI",
+            "value": "",
             "required": true
         },
         "OWNER": {
@@ -53,7 +53,7 @@
         },
         "MONGO_URL": {
             "description": "MongoDB Connection URL",
-            "value": "mongodb+srv://ownermood1_db_user:ownuploder@cluster0.hbx5ktm.mongodb.net/?appName=Cluster0",
+            "value": "",
             "required": true
         },
         "DATABASE_NAME": {
