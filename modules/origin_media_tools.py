@@ -55,7 +55,7 @@ def download_public_video(url: str, output_dir: str) -> tuple[str, str]:
     url = _safe_public_media_url(url)
     os.makedirs(output_dir, exist_ok=True)
     options = {
-        "outtmpl": os.path.join(output_dir, "%(title).80B-%(id)s.%(ext)s"),
+        "outtmpl": os.path.join(output_dir, "%(title).80s-%(id)s.%(ext)s"),
         "format": "bv*+ba/b",
         "merge_output_format": "mp4",
         "noplaylist": True,
