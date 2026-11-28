@@ -827,9 +827,9 @@ def register_origin_handlers(bot: Client) -> None:
             ])
             await _safe_edit(
                 msg,
-                f"🧰 Origin Media Tools\\n{DIV}\\n"
-                "• Direct public MP4 / standard non-DRM M3U8 downloader\\n"
-                "• PDF unlock using a password you already have\\n\\n"
+                f"🧰 Origin Media Tools\n{DIV}\n"
+                "• Direct public MP4 / standard non-DRM M3U8 downloader\n"
+                "• PDF unlock using a password you already have\n\n"
                 "DRM/protected streams aur unknown-password PDFs supported nahi hain.",
                 reply_markup=kb,
             )
@@ -849,7 +849,7 @@ def register_origin_handlers(bot: Client) -> None:
                 status = await client.send_message(msg.chat.id, "⏳ Checking link and downloading video...")
                 path, title = await asyncio.to_thread(download_public_video, media_url, work_dir)
                 size = os.path.getsize(path)
-                caption = f"🎬 <b>{html.escape(title[:180])}</b>\\n<code>{size / (1024 * 1024):.1f} MB</code>"
+                caption = f"🎬 <b>{html.escape(title[:180])}</b>\n<code>{size / (1024 * 1024):.1f} MB</code>"
                 try:
                     await client.send_video(
                         msg.chat.id, video=path, caption=caption,
