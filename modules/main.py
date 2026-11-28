@@ -1093,43 +1093,49 @@ async def clean_command(client: Client, m: Message):
 
 
 def reset_and_set_commands():
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/setMyCommands"
-    requests.post(url, json={"commands": []})
-    commands = [
-        {"command": "start",       "description": "✅ Check Alive the Bot"},
-        {"command": "origin",      "description": "🎓 Origin / Graphy Batch Manager"},
-        {"command": "ologin",      "description": "🔐 Login to Origin / Graphy"},
-        {"command": "odebug",      "description": "🔍 Origin API Diagnostics"},
-        {"command": "stop",        "description": "🚫 Stop the ongoing process"},
-        {"command": "id",          "description": "🆔 Get Your ID"},
-        {"command": "info",        "description": "ℹ️ Check Your Information"},
-        {"command": "plan",        "description": "📋 Check Your Plan"},
-        {"command": "status",      "description": "⚡ Bot Health & Disk Status"},
-        {"command": "clean",       "description": "🧹 Clean Temp Files (Admin)"},
-        {"command": "y2t",         "description": "🔪 YouTube → .txt Converter"},
-        {"command": "ytm",         "description": "🎶 YouTube → .mp3 downloader"},
-        {"command": "t2t",         "description": "📟 Text → .txt Generator"},
-        {"command": "t2h",         "description": "🌐 .txt → .html Converter"},
-        {"command": "cookies",     "description": "🍪 Upload YT Cookies"},
-        {"command": "getcookies",  "description": "🔍 Get Current YT Cookies"},
-        {"command": "logs",        "description": "🖨️ View Bot Activity"},
-        {"command": "add",         "description": "▶️ Add Authorisation"},
-        {"command": "remove",      "description": "⏸️ Remove Authorisation"},
-        {"command": "users",       "description": "👥 All Premium Users"},
-        {"command": "broadcast",   "description": "📢 Broadcast to All Users"},
-        {"command": "broadusers",  "description": "👁️ All Broadcasting Users"},
-        {"command": "reset",       "description": "✅ Reset the Bot"},
-    ]
-    requests.post(url, json={"commands": commands})
+    try:
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/setMyCommands"
+        requests.post(url, json={"commands": []}, timeout=10)
+        commands = [
+            {"command": "start",       "description": "✅ Check Alive the Bot"},
+            {"command": "origin",      "description": "🎓 Origin / Graphy Batch Manager"},
+            {"command": "ologin",      "description": "🔐 Login to Origin / Graphy"},
+            {"command": "odebug",      "description": "🔍 Origin API Diagnostics"},
+            {"command": "stop",        "description": "🚫 Stop the ongoing process"},
+            {"command": "id",          "description": "🆔 Get Your ID"},
+            {"command": "info",        "description": "ℹ️ Check Your Information"},
+            {"command": "plan",        "description": "📋 Check Your Plan"},
+            {"command": "status",      "description": "⚡ Bot Health & Disk Status"},
+            {"command": "clean",       "description": "🧹 Clean Temp Files (Admin)"},
+            {"command": "y2t",         "description": "🔪 YouTube → .txt Converter"},
+            {"command": "ytm",         "description": "🎶 YouTube → .mp3 downloader"},
+            {"command": "t2t",         "description": "📟 Text → .txt Generator"},
+            {"command": "t2h",         "description": "🌐 .txt → .html Converter"},
+            {"command": "cookies",     "description": "🍪 Upload YT Cookies"},
+            {"command": "getcookies",  "description": "🔍 Get Current YT Cookies"},
+            {"command": "logs",        "description": "🖨️ View Bot Activity"},
+            {"command": "add",         "description": "▶️ Add Authorisation"},
+            {"command": "remove",      "description": "⏸️ Remove Authorisation"},
+            {"command": "users",       "description": "👥 All Premium Users"},
+            {"command": "broadcast",   "description": "📢 Broadcast to All Users"},
+            {"command": "broadusers",  "description": "👁️ All Broadcasting Users"},
+            {"command": "reset",       "description": "✅ Reset the Bot"},
+        ]
+        requests.post(url, json={"commands": commands}, timeout=10)
+    except Exception as e:
+        print(f"[STARTUP] setMyCommands warning: {e}", flush=True)
 
 
 def notify_owner():
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    data = {
-        "chat_id": OWNER,
-        "text": "🚀 𝐁𝐨𝐭 𝐑𝐞𝐬𝐭𝐚𝐫𝐭𝐞𝐝 𝐒𝐮𝐜𝐜𝐞𝐬𝐬𝐟𝐮𝐥𝐥𝐲 ✅\n⚡ Upgraded Engine v2.0 Active"
-    }
-    requests.post(url, data=data)
+    try:
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+        data = {
+            "chat_id": OWNER,
+            "text": "🚀 𝐁𝐨𝐭 𝐑𝐞𝐬𝐭𝐚𝐫𝐭𝐞𝐝 𝐒𝐮𝐜𝐜𝐞𝐬𝐬𝐟𝐮𝐥𝐥𝐲 ✅\n⚡ Upgraded Engine v2.0 Active"
+        }
+        requests.post(url, data=data, timeout=10)
+    except Exception as e:
+        print(f"[STARTUP] notify_owner warning: {e}", flush=True)
 
 
 import traceback as _traceback
@@ -1145,12 +1151,18 @@ sys.excepthook = _handle_unhandled_exception
 
 
 async def _run_forever():
-    """Start background tasks then keep the event loop alive."""
+    """Start Pyrogram/Pyrofork client cleanly, launch background tasks, and keep alive."""
+    from pyrogram import idle
+
+    if not getattr(bot, "is_connected", False):
+        await bot.start()
+
     asyncio.create_task(_auto_cleanup())
 
     # Confirm pyrogram is actually connected by querying Telegram via MTProto
     try:
         me = await bot.get_me()
+        print(f"✅ @{me.username} (id={me.id}) is LIVE and listening!", flush=True)
         _logging.info(f"[STARTUP] Pyrogram connected as @{me.username} (id={me.id})")
         # Write live status to a file so the flask health page can show it
         try:
@@ -1169,12 +1181,13 @@ async def _run_forever():
             try:
                 await bot.send_message(
                     _admin,
-                    f"✅ @{me.username} is LIVE and listening!\nSend /start to test."
+                    f"✅ @{me.username} is LIVE and listening!\nSend /start or /origin to test."
                 )
                 break
             except Exception as e:
                 _logging.warning(f"[STARTUP] Could not message {_admin}: {e}")
     except Exception as e:
+        print(f"❌ [STARTUP] get_me() failed: {e}", flush=True)
         _logging.critical(f"[STARTUP] get_me() failed — pyrogram NOT connected: {e}")
         try:
             with open("/app/bot_status.json", "w") as _sf:
@@ -1183,7 +1196,13 @@ async def _run_forever():
         except Exception:
             pass
 
-    await asyncio.Event().wait()
+    try:
+        await idle()
+    finally:
+        try:
+            await bot.stop()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
