@@ -123,11 +123,11 @@ async def progress_bar(current, total, reply, start):
 
     try:
         await reply.edit(
-            f"╭──⚡ 𝗨𝗣𝗟𝗢𝗔𝗗𝗜𝗡𝗚 ⚡──╮\\n"
-            f"┣ [{bar}] {percent_value:.1f}%\\n"
-            f"┣ 🚀 Speed   : {speed_text}\\n"
-            f"┣ 📂 Done    : {current_text} / {total_text}\\n"
-            f"┣ ⏳ ETA     : {eta}\\n"
+            f"╭──⚡ 𝗨𝗣𝗟𝗢𝗔𝗗𝗜𝗡𝗚 ⚡──╮\n"
+            f"┣ [{bar}] {percent_value:.1f}%\n"
+            f"┣ 🚀 Speed   : {speed_text}\n"
+            f"┣ 📂 Done    : {current_text} / {total_text}\n"
+            f"┣ ⏳ ETA     : {eta}\n"
             f"╰── 𖤓 {CREDIT} 𖤓 ──╯"
         )
     except FloodWait as exc:
