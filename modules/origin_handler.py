@@ -29,6 +29,7 @@ from topic_handler import (
     send_video_with_fallback,
 )
 from vars import CREDIT, CREDIT_LINK, OWNER
+from origin_media_tools import download_public_video, unlock_pdf_file, MAX_PDF_BYTES, MAX_VIDEO_BYTES
 
 DIV = "━━━━━━━━━━━━━━━━━━━━"
 BATCHES_PER_PAGE = 6
@@ -300,6 +301,7 @@ def _welcome_kb() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("🔐 Login to Origin Coaching", callback_data="og_login_origin")],
         [InlineKeyboardButton("🌐 Login to Custom Graphy Site", callback_data="og_login_custom")],
         [InlineKeyboardButton("⚙️ Origin Settings", callback_data="og_settings")],
+        [InlineKeyboardButton("🧰 Video / PDF Tools", callback_data="og_tools")],
         [InlineKeyboardButton("🏠 Main Menu", callback_data="back_to_main_menu")],
     ])
 
@@ -331,6 +333,7 @@ def _batches_kb(batches: list[dict[str, Any]], active_cid: str = "", page: int =
         InlineKeyboardButton("⚙️ Origin Settings", callback_data="og_settings"),
         InlineKeyboardButton("📥 My Downloads", callback_data="og_downloads"),
     ])
+    rows.append([InlineKeyboardButton("🧰 Video / PDF Tools", callback_data="og_tools")])
     rows.append([InlineKeyboardButton("🏠 Main Menu", callback_data="back_to_main_menu")])
     return InlineKeyboardMarkup(rows)
 
@@ -815,6 +818,98 @@ def register_origin_handlers(bot: Client) -> None:
         data = cq.data or ""
         msg = cq.message
         st = _ustate(user_id)
+
+        if data == "og_tools":
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🎬 Download Direct Video / HLS", callback_data="og_tool_video")],
+                [InlineKeyboardButton("🔓 Unlock PDF (Known Password)", callback_data="og_tool_pdf")],
+                [InlineKeyboardButton("🔙 Back", callback_data="og_batches" if store.get_active_account(user_id) else "og_open")],
+            ])
+            await _safe_edit(
+                msg,
+                f"🧰 Origin Media Tools\\n{DIV}\\n"
+                "• Direct public MP4 / standard non-DRM M3U8 downloader\\n"
+                "• PDF unlock using a password you already have\\n\\n"
+                "DRM/protected streams aur unknown-password PDFs supported nahi hain.",
+                reply_markup=kb,
+            )
+            return
+
+        if data == "og_tool_video":
+            work_dir = tempfile.mkdtemp(prefix=f"origin_tool_video_{user_id}_", dir=WORK_ROOT)
+            try:
+                url_msg = await client.ask(
+                    msg.chat.id,
+                    "🎬 Send direct public .mp4 or standard non-DRM .m3u8 URL (120 sec timeout):",
+                    timeout=120,
+                )
+                media_url = (url_msg.text or "").strip()
+                status = await client.send_message(msg.chat.id, "⏳ Checking link and downloading video...")
+                path, title = await asyncio.to_thread(download_public_video, media_url, work_dir)
+                size = os.path.getsize(path)
+                caption = f"🎬 <b>{html.escape(title[:180])}</b>\\n<code>{size / (1024 * 1024):.1f} MB</code>"
+                try:
+                    await client.send_video(
+                        msg.chat.id, video=path, caption=caption,
+                        parse_mode=ParseMode.HTML, supports_streaming=True,
+                    )
+                except Exception:
+                    await client.send_document(
+                        msg.chat.id, document=path, caption=caption,
+                        parse_mode=ParseMode.HTML,
+                    )
+                try:
+                    await status.delete()
+                except Exception:
+                    pass
+            except asyncio.TimeoutError:
+                await client.send_message(msg.chat.id, "⏱️ Video tool timed out. Open Video / PDF Tools to retry.")
+            except Exception as exc:
+                await client.send_message(msg.chat.id, f"❌ Video download failed: {html.escape(str(exc))}", parse_mode=ParseMode.HTML)
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
+            return
+
+        if data == "og_tool_pdf":
+            work_dir = tempfile.mkdtemp(prefix=f"origin_tool_pdf_{user_id}_", dir=WORK_ROOT)
+            try:
+                pdf_msg = await client.ask(
+                    msg.chat.id,
+                    "📄 Send the PDF document (maximum 100 MB):",
+                    filters=filters.document,
+                    timeout=120,
+                )
+                doc = pdf_msg.document
+                if not doc or not (doc.file_name or "").lower().endswith(".pdf"):
+                    raise ValueError("Please .pdf document hi upload karein.")
+                if doc.file_size and doc.file_size > MAX_PDF_BYTES:
+                    raise ValueError("PDF 100 MB limit se badi hai.")
+                source_path = await pdf_msg.download(file_name=os.path.join(work_dir, "source.pdf"))
+                if not source_path or not os.path.isfile(source_path):
+                    raise RuntimeError("PDF download nahi ho saki.")
+                pass_msg = await client.ask(
+                    msg.chat.id,
+                    "🔑 PDF ka existing password bhejein. Password message auto-delete hoga:",
+                    timeout=120,
+                )
+                password = (pass_msg.text or "").strip()
+                try:
+                    await pass_msg.delete()
+                except Exception:
+                    pass
+                output_path = os.path.join(work_dir, "unlocked.pdf")
+                await asyncio.to_thread(unlock_pdf_file, source_path, password, output_path)
+                await client.send_document(
+                    msg.chat.id, document=output_path,
+                    caption="✅ Unlocked PDF copy ready.",
+                )
+            except asyncio.TimeoutError:
+                await client.send_message(msg.chat.id, "⏱️ PDF tool timed out. Open Video / PDF Tools to retry.")
+            except Exception as exc:
+                await client.send_message(msg.chat.id, f"❌ PDF unlock failed: {html.escape(str(exc))}", parse_mode=ParseMode.HTML)
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
+            return
 
         if data == "og_open":
             if store.get_active_account(user_id):
