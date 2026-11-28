@@ -29,7 +29,7 @@ from topic_handler import (
     send_video_with_fallback,
 )
 from vars import CREDIT, CREDIT_LINK, OWNER
-from origin_media_tools import download_public_video, unlock_pdf_file, MAX_PDF_BYTES, MAX_VIDEO_BYTES
+from origin_media_tools import download_public_video, unlock_pdf_file, MAX_PDF_BYTES
 
 DIV = "━━━━━━━━━━━━━━━━━━━━"
 BATCHES_PER_PAGE = 6
