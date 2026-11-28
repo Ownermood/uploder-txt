@@ -11,7 +11,10 @@ import requests
 import tgcrypto
 import subprocess
 import concurrent.futures
+import math
 from math import ceil
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from utils import progress_bar
 from pyrogram import Client, filters
 from pyrogram.types import Message

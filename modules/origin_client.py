@@ -77,6 +77,7 @@ def download_valid_thumbnail(url: str, dest_path: str, opener: Any = None) -> Op
 BASE = "https://www.origincoaching.co.in"
 AUDIO_VARIANT = "hls_audio_.m3u8"
 HEX24_RE = re.compile(r"^[0-9a-fA-F]{24}$")
+USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
 QUALITY_TO_PLAYLIST: dict[str, list[str]] = {
     "360p": ["hls_360k_.m3u8", "hls_400k_.m3u8", "hls_500k_.m3u8", "hls_1M_.m3u8"],
