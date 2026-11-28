@@ -85,9 +85,7 @@ class ListenerRegistryTests(unittest.TestCase):
             from_user=None,
         )
         handler = MessageHandler(lambda _client, _message: None)
-        matched, listener = asyncio.run(
-            handler.check_if_has_matching_listener(client, message)
-        )
+        matched, listener = handler.check_if_has_matching_listener(client, message)
         self.assertFalse(matched)
         self.assertIsNone(listener)
 
