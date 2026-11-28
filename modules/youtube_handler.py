@@ -4,7 +4,6 @@ import requests
 import subprocess
 import asyncio
 import yt_dlp
-from pyromod import listen
 from pyrogram import Client
 from pyrogram.types import Message
 from pyrogram.errors import FloodWait
