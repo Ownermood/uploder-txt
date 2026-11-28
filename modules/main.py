@@ -37,7 +37,6 @@ from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, p
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, OWNER_ID, ADMINS, AUTH_MESSAGES, cookies_file_path
 from aiohttp import ClientSession
 from subprocess import getstatusoutput
-from pytube import YouTube
 from aiohttp import web
 import random
 from pyromod import listen

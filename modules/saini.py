@@ -190,6 +190,14 @@ import os
 import subprocess
 from pathlib import Path
 
+async def _run_shell_capture(cmd: str):
+    proc = await asyncio.create_subprocess_shell(
+        cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await proc.communicate()
+    return proc.returncode, stdout.decode(errors="ignore"), stderr.decode(errors="ignore")
+
+
 async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name, quality="720"):
     try:
         output_path = Path(output_path)
@@ -200,9 +208,11 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
 
         print(f"🔑 Keys: {keys_string}")
 
-        # ── Step 1: Download with aria2c (16 connections) ─────────────────────
+        # ── Step 1: Download with aria2c if installed, else native yt-dlp ─────
         aria_args = "-x 16 -j 16 -k 1M -s 16 --retry-wait=3 --max-tries=10 --allow-overwrite=true --auto-file-renaming=false"
-        cmd1 = (
+        use_aria = bool(shutil.which("aria2c"))
+        aria_part = f'--external-downloader aria2c --downloader-args "aria2c:{aria_args}" ' if use_aria else ""
+        base_cmd = (
             f'yt-dlp -f "bv[height<={quality}]+ba/b" '
             f'-o "{output_path}/file.%(ext)s" '
             f'--allow-unplayable-formats '
@@ -210,14 +220,15 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
             f'--concurrent-fragments 16 '
             f'--fragment-retries 10 '
             f'--hls-use-mpegts '
-            f'--external-downloader aria2c '
-            f'--downloader-args "aria2c:{aria_args}" '
-            f'"{mpd_url}"'
         )
+        cmd1 = f'{base_cmd}{aria_part}"{mpd_url}"'
         print(f"▶️ Downloading: {cmd1}")
-        dl_proc = subprocess.run(cmd1, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if dl_proc.returncode != 0:
-            print(f"❌ Download Failed: {dl_proc.stderr.decode()}")
+        rc, _, err = await _run_shell_capture(cmd1)
+        if rc != 0 and use_aria:
+            print("⚠️ aria2c download failed, retrying with native yt-dlp...")
+            rc, _, err = await _run_shell_capture(f'{base_cmd}"{mpd_url}"')
+        if rc != 0:
+            print(f"❌ Download Failed: {err}")
             return None
 
         # Step 2: Detect downloaded files
@@ -243,21 +254,17 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
         if not keys_string or keys_string.strip() == "":
              print("⚠️ WARNING: keys_string is empty! mp4decrypt will likely fail to decrypt.")
 
-        # Run mp4decrypt with capture
+        # Run mp4decrypt with capture (non-blocking)
         cmd_v = f'mp4decrypt {keys_string} "{video_file}" "{decrypted_video}"'
         print(f"🔓 Decrypting Video: {cmd_v}")
-        v_proc = subprocess.run(cmd_v, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        print(f"📝 mp4decrypt stdout: {v_proc.stdout.decode()}")
-        print(f"📝 mp4decrypt stderr: {v_proc.stderr.decode()}")
-        
-        if v_proc.returncode != 0:
-             print(f"❌ mp4decrypt (Video) Failed!")
+        rc_v, out_v, err_v = await _run_shell_capture(cmd_v)
+        if rc_v != 0:
+             print(f"❌ mp4decrypt (Video) Failed: {err_v or out_v}")
 
         if audio_file:
             cmd_a = f'mp4decrypt {keys_string} "{audio_file}" "{decrypted_audio}"'
             print(f"🔓 Decrypting Audio: {cmd_a}")
-            a_proc = subprocess.run(cmd_a, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            # print(f"mp4decrypt audio stderr: {a_proc.stderr.decode()}")
+            await _run_shell_capture(cmd_a)
 
         # Cleanup original encrypted files to save space
         if video_file: video_file.unlink(missing_ok=True)
@@ -268,15 +275,15 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
         
         # Construct ffmpeg command
         if decrypted_audio and decrypted_audio.exists():
-             cmd_merge = f'ffmpeg -y -i "{decrypted_video}" -i "{decrypted_audio}" -c copy "{final_file}"'
+             cmd_merge = f'ffmpeg -y -i "{decrypted_video}" -i "{decrypted_audio}" -c copy -movflags +faststart "{final_file}"'
         else:
-             cmd_merge = f'ffmpeg -y -i "{decrypted_video}" -c copy "{final_file}"'
+             cmd_merge = f'ffmpeg -y -i "{decrypted_video}" -c copy -movflags +faststart "{final_file}"'
              
         print(f"🔄 Merging: {cmd_merge}")
-        m_proc = subprocess.run(cmd_merge, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        rc_m, _, err_m = await _run_shell_capture(cmd_merge)
         
-        if m_proc.returncode != 0:
-             print(f"❌ FFmpeg Merge Failed: {m_proc.stderr.decode()}")
+        if rc_m != 0:
+             print(f"❌ FFmpeg Merge Failed: {err_m}")
              # Don't return None yet, maybe video exists?
         
         # Cleanup decrypted intermediates
@@ -562,34 +569,49 @@ async def download_video(url, cmd, name, check_duration=True):
         return await download_m3u8_async(url, name)
     
     # Use --concurrent-fragments for HLS (faster native parallel download)
-    # and aria2c for non-HLS single-file downloads
-    if any(ext in url for ext in [".m3u8", "master.m3u8", "playlist.m3u8"]):
-        download_cmd = f'{cmd} -R 10 --fragment-retries 15 --concurrent-fragments 16 --no-check-certificates'
-    else:
+    # and aria2c (only if installed) for non-HLS single-file downloads
+    is_hls = any(ext in url.lower() for ext in [".m3u8", "master.m3u8", "playlist.m3u8"])
+    use_aria = (not is_hls) and bool(shutil.which("aria2c"))
+    if use_aria:
         download_cmd = f'{cmd} -R 10 --fragment-retries 15 --external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16" --no-check-certificates'
+    else:
+        download_cmd = f'{cmd} -R 10 --fragment-retries 15 --concurrent-fragments 16 --no-check-certificates'
     print(download_cmd)
     logging.info(download_cmd)
 
-    k = subprocess.run(download_cmd, shell=True)
+    rc, _, err = await _run_shell_capture(download_cmd)
 
-    base = name.split(".")[0]
+    # Preserve dots in lecture names (e.g. "Class 1.2 - Law")
+    root_no_ext = os.path.splitext(name)[0] if os.path.splitext(name)[1].lower() in (".mp4", ".mkv", ".webm", ".ts", ".m4a") else name
     possible_names = [
-        name, 
-        f"{name}.webm", 
-        f"{base}.mkv", 
-        f"{base}.mp4", 
-        f"{base}.mp4.webm",
-        os.path.splitext(name)[0] + ".mp4"
+        name,
+        f"{name}.mp4",
+        f"{name}.mkv",
+        f"{name}.webm",
+        f"{name}.mp4.webm",
+        f"{root_no_ext}.mp4",
+        f"{root_no_ext}.mkv",
+        f"{root_no_ext}.webm",
     ]
 
-    final_file = None
-    for f in possible_names:
-        if os.path.isfile(f):
-            final_file = f
-            break
+    def _find_downloaded():
+        for f in possible_names:
+            if os.path.isfile(f) and os.path.getsize(f) > 0:
+                return f
+        return None
+
+    final_file = _find_downloaded()
+
+    # If aria2c failed (403/416/range-not-supported), retry with native yt-dlp
+    if not final_file and use_aria:
+        fallback_cmd = f'{cmd} -R 10 --fragment-retries 15 --concurrent-fragments 16 --no-check-certificates'
+        logging.info(f"aria2c failed (rc={rc}), retrying native yt-dlp: {fallback_cmd}")
+        rc, _, err = await _run_shell_capture(fallback_cmd)
+        final_file = _find_downloaded()
 
     if not final_file:
-         raise Exception("Download failed: File not found")
+        tail = (err or "").strip().splitlines()[-1:] or ["File not found"]
+        raise Exception(f"Download failed: {tail[0][:200]}")
 
     if os.path.getsize(final_file) == 0:
         os.remove(final_file)
@@ -601,6 +623,60 @@ async def download_video(url, cmd, name, check_duration=True):
             raise Exception("Download failed: Invalid video file check duration (moov atom not found)")
 
     return final_file
+
+
+async def direct_download_file(url: str, dest_path: str, headers: dict = None) -> str:
+    """
+    Fast, non-blocking direct file downloader for PDFs, images, audio, and docs.
+    Tries aiohttp streaming -> cloudscraper -> async yt-dlp fallback.
+    """
+    clean_url = url.replace(" ", "%20").strip()
+    req_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    }
+    if headers:
+        req_headers.update(headers)
+
+    # 1. Fast async aiohttp streaming
+    try:
+        timeout = aiohttp.ClientTimeout(total=300, connect=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(clean_url, headers=req_headers, ssl=False, allow_redirects=True) as resp:
+                if resp.status == 200:
+                    async with aiofiles.open(dest_path, "wb") as f:
+                        async for chunk in resp.content.iter_chunked(262144):
+                            if chunk:
+                                await f.write(chunk)
+                    if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
+                        return dest_path
+    except Exception as e:
+        logging.warning(f"aiohttp direct_download_file failed for {clean_url[:80]}: {e}")
+
+    # 2. Cloudscraper fallback (for Cloudflare-protected CDNs)
+    try:
+        import cloudscraper
+        def _cs_dl():
+            sc = cloudscraper.create_scraper()
+            r = sc.get(clean_url, headers=req_headers, stream=True, timeout=60)
+            if r.status_code == 200:
+                with open(dest_path, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=262144):
+                        if chunk:
+                            f.write(chunk)
+                return os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0
+            return False
+        if await asyncio.to_thread(_cs_dl):
+            return dest_path
+    except Exception as e:
+        logging.warning(f"cloudscraper direct_download_file failed: {e}")
+
+    # 3. Async yt-dlp fallback
+    hdr_args = " ".join(f'--add-header "{k}: {v}"' for k, v in req_headers.items())
+    cmd = f'yt-dlp {hdr_args} --no-check-certificates -R 10 -o "{dest_path}" "{clean_url}"'
+    await _run_shell_capture(cmd)
+    if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
+        return dest_path
+    raise Exception(f"Failed to download file: {dest_path}")
 
 
 def create_session():
@@ -708,14 +784,17 @@ def download_and_decrypt_video(url: str, name: str, key: str = None) -> str | No
 
 async def send_doc(bot: Client, m: Message, cc, ka, cc1, prog, count, name, channel_id):
     reply = await bot.send_message(channel_id, f"Downloading pdf:\n<pre><code>{name}</code></pre>")
-    time.sleep(1)
-    start_time = time.time()
-    await bot.send_document(ka, caption=cc1)
-    count+=1
-    await reply.delete (True)
-    time.sleep(1)
-    os.remove(ka)
-    time.sleep(3) 
+    await asyncio.sleep(1)
+    await bot.send_document(chat_id=channel_id, document=ka, caption=cc1)
+    count += 1
+    try:
+        await reply.delete(True)
+    except Exception:
+        pass
+    await asyncio.sleep(1)
+    if os.path.exists(ka):
+        os.remove(ka)
+    await asyncio.sleep(1)
 
 
 

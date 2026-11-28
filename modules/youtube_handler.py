@@ -1,9 +1,9 @@
 import os
+import shutil
 import requests
 import subprocess
 import asyncio
 import yt_dlp
-from pytube import YouTube
 from pyromod import listen
 from pyrogram import Client
 from pyrogram.types import Message
@@ -76,11 +76,14 @@ async def ytm_handler(bot: Client, m: Message):
             content = content.split("\n")
             links = []
             for i in content:
-                links.append(i.split("://", 1))
+                if "://" in i:
+                    links.append(i.split("://", 1))
             os.remove(x)
-        except:
+        except Exception:
              await m.reply_text("**Invalid file input.**")
-             os.remove(x)
+             if os.path.exists(x):
+                 os.remove(x)
+             globals.processing_request = False
              return
 
         await editable.edit(f"**•ᴛᴏᴛᴀʟ 🔗 ʟɪɴᴋs ғᴏᴜɴᴅ ᴀʀᴇ --__{len(links)}__--\n•sᴇɴᴅ ғʀᴏᴍ ᴡʜᴇʀᴇ ʏᴏᴜ ᴡᴀɴᴛ ᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ...")
@@ -101,7 +104,7 @@ async def ytm_handler(bot: Client, m: Message):
                 message_id = playlist_message.id
                 pinning_message_id = message_id + 1
                 await bot.delete_messages(m.chat.id, pinning_message_id)
-        except Exception as e:
+        except Exception:
             pass
     
     elif input.text:
@@ -109,16 +112,20 @@ async def ytm_handler(bot: Client, m: Message):
         content = content.split("\n")
         links = []
         for i in content:
-            links.append(i.split("://", 1))
+            if "://" in i:
+                links.append(i.split("://", 1))
         count = 1
         arg = 1
         await editable.delete()
         await input.delete(True)
     else:
         await m.reply_text("**Invalid input. Send either a .txt file or YouTube links set**")
+        globals.processing_request = False
         return
  
     try:
+        ck_arg = f'--cookies "{cookies_file_path}"' if cookies_file_path and os.path.isfile(cookies_file_path) and os.path.getsize(cookies_file_path) > 0 else ""
+        aria_arg = '--external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16"' if shutil.which("aria2c") else ""
         for i in range(arg-1, len(links)):  # Iterate over each link
             if globals.cancel_requested:
                 await m.reply_text("🚦**STOPPED**🚦")
@@ -127,18 +134,29 @@ async def ytm_handler(bot: Client, m: Message):
                 return
             Vxy = links[i][1].replace("www.youtube-nocookie.com/embed/", "youtu.be/").replace("www.youtube.com/embed/", "youtu.be/").replace("youtube.com/embed/", "youtu.be/")
             url = "https://" + Vxy
-            oembed_url = f"https://www.youtube.com/oembed?url={url}&format=json"
-            response = requests.get(oembed_url)
-            audio_title = response.json().get('title', 'YouTube Video')
-            audio_title = audio_title.replace("_", " ")
-            name = f'{audio_title[:60]} {CREDIT}'        
-            name1 = f'{audio_title} {CREDIT}'
+            audio_title = "YouTube Audio"
+            try:
+                oembed_url = f"https://www.youtube.com/oembed?url={url}&format=json"
+                response = await asyncio.to_thread(requests.get, oembed_url, timeout=10)
+                if response.status_code == 200:
+                    audio_title = response.json().get('title', 'YouTube Audio')
+            except Exception:
+                pass
+            audio_title = audio_title.replace("_", " ").replace("/", " ").replace("\\", " ").replace(":", " ").replace('"', "")
+            name = f'{audio_title[:60]} {CREDIT}'.strip()
+            name1 = f'{audio_title} {CREDIT}'.strip()
 
             if "youtube.com" in url or "youtu.be" in url:
                 prog = await m.reply_text(f"<i><b>Audio Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>")
-                cmd = f'yt-dlp -x --audio-format mp3 --cookies {cookies_file_path} "{url}" -o "{name}.mp3" --external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16"'
+                cmd = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s" {aria_arg}'
                 print(f"Running command: {cmd}")
-                os.system(cmd)
+                proc = await asyncio.create_subprocess_shell(cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                await proc.communicate()
+                if not os.path.exists(f'{name}.mp3') and aria_arg:
+                    # Retry without aria2c
+                    cmd_fb = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s"'
+                    proc = await asyncio.create_subprocess_shell(cmd_fb, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    await proc.communicate()
                 if os.path.exists(f'{name}.mp3'):
                     await prog.delete(True)
                     print(f"File {name}.mp3 exists, attempting to send...")
@@ -157,6 +175,7 @@ async def ytm_handler(bot: Client, m: Message):
     except Exception as e:
         await m.reply_text(f"<b>Failed Reason:</b>\n<blockquote><b>{str(e)}</b></blockquote>")
     finally:
+        globals.processing_request = False
         await m.reply_text("<blockquote><b>All YouTube Music Download Successfully</b></blockquote>")
 
 #========================================================================================================================================================================================================

@@ -116,10 +116,10 @@ YTDLP_BASE = (
     "--downloader-args 'aria2c:{ARIA2_OPTS}' "  # injected below
 )
 
-def _ytdlp_cmd(ytf: str, url: str, output: str, extra: str = "", cookies: str = None) -> str:
+def _ytdlp_cmd(ytf: str, url: str, output: str, extra: str = "", cookies: str = None, use_aria: bool = True) -> str:
     """Build an optimised yt-dlp command string."""
-    aria_arg = f"--downloader aria2c --downloader-args \"aria2c:{ARIA2C_OPTS}\""
-    ck = f'--cookies "{cookies}"' if cookies and os.path.exists(cookies) else ""
+    aria_arg = f"--downloader aria2c --downloader-args \"aria2c:{ARIA2C_OPTS}\"" if (use_aria and shutil.which("aria2c")) else ""
+    ck = f'--cookies "{cookies}"' if cookies and os.path.isfile(cookies) and os.path.getsize(cookies) > 0 else ""
     return (
         f'yt-dlp {aria_arg} '
         f'--concurrent-fragments 16 '
@@ -146,11 +146,11 @@ def youtube_format(raw_text2):
     )
 
 # ---------------------------------------------------------
-# YOUTUBE DOWNLOAD HANDLER (TURBO — aria2c + 16 threads)
+# YOUTUBE DOWNLOAD HANDLER (TURBO — aria2c + 16 threads + native fallback)
 # ---------------------------------------------------------
 async def download_youtube(url, ytf, name, cookies=None):
     output_file = f"{name}.mp4"
-    cmd = _ytdlp_cmd(ytf, url, output_file, cookies=cookies)
+    cmd = _ytdlp_cmd(ytf, url, output_file, cookies=cookies, use_aria=True)
 
     try:
         process = await asyncio.create_subprocess_shell(
@@ -161,8 +161,18 @@ async def download_youtube(url, ytf, name, cookies=None):
 
         stdout, stderr = await process.communicate()
 
+        if process.returncode != 0 or not os.path.exists(output_file):
+            if shutil.which("aria2c"):
+                cmd_fb = _ytdlp_cmd(ytf, url, output_file, cookies=cookies, use_aria=False)
+                process = await asyncio.create_subprocess_shell(
+                    cmd_fb,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                )
+                stdout, stderr = await process.communicate()
+
         if process.returncode == 0:
-            if os.path.exists(output_file):
+            if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
                 print(f"YouTube download complete: {output_file}")
                 return output_file
             else:
@@ -1053,17 +1063,17 @@ async def drm_handler(bot: Client, m: Message):
                     pass
 
             if "youtu" in url:
-             ytf = youtube_format(raw_text2)
-             video_path = await download_youtube(url, ytf, name)
-           
+                ytf = youtube_format(raw_text2)
+
+            _yt_ck = '--cookies youtube_cookies.txt' if (os.path.isfile("youtube_cookies.txt") and os.path.getsize("youtube_cookies.txt") > 0) else ""
             if "jw-prod" in url:
-                cmd = f'yt-dlp --concurrent-fragments 5 -o "{name}.mp4" "{url}"'
+                cmd = f'yt-dlp --concurrent-fragments 16 -o "{name}.mp4" "{url}"'
             elif "webvideos.classplusapp." in url:
-               cmd = f'yt-dlp --concurrent-fragments 5 --add-header "referer:https://web.classplusapp.com/" --add-header "x-cdn-tag:empty" -f "{ytf}" "{url}" -o "{name}.mp4"'
+                cmd = f'yt-dlp --concurrent-fragments 16 --add-header "referer:https://web.classplusapp.com/" --add-header "x-cdn-tag:empty" -f "{ytf}" "{url}" -o "{name}.mp4"'
             elif "youtube.com" in url or "youtu.be" in url:
-                cmd = f'yt-dlp --concurrent-fragments 5 --cookies youtube_cookies.txt -f "{ytf}" "{url}" -o "{name}".mp4'
+                cmd = f'yt-dlp --concurrent-fragments 16 {_yt_ck} -f "{ytf}" "{url}" -o "{name}.mp4"'
             else:
-                cmd = f'yt-dlp --concurrent-fragments 5 -f "{ytf}" "{url}" -o "{name}.mp4"'
+                cmd = f'yt-dlp --concurrent-fragments 16 -f "{ytf}" "{url}" -o "{name}.mp4"'
 
             # Inject Appx referer headers into cmd if classified as appx link
             if appx_referer_needed and "--add-header" not in cmd:
@@ -1388,10 +1398,10 @@ async def drm_handler(bot: Client, m: Message):
 
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
 
-                            # Download with Appx headers
+                            # Download with Appx headers (non-blocking)
                             appx_hdr_args = get_ytdlp_appx_header_args()
-                            cmd = f'yt-dlp --concurrent-fragments 5 {appx_hdr_args} -o "{name}.mkv" "{url}" -R 25 --fragment-retries 25'
-                            os.system(cmd)
+                            cmd = f'yt-dlp --concurrent-fragments 16 {appx_hdr_args} -o "{name}.mkv" "{url}" -R 25 --fragment-retries 25'
+                            await helper._run_shell_capture(cmd)
 
                             # XOR decrypt the downloaded file
                             vid_file = f"{name}.mkv"
@@ -1535,13 +1545,10 @@ async def drm_handler(bot: Client, m: Message):
 
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
 
-                            # Download HLS live with yt-dlp (treat as non-live to get full recording)
+                            # Download HLS live with yt-dlp (non-blocking)
                             appx_hdr_args = get_ytdlp_appx_header_args()
-                            hls_key_arg = ""
-                            if appx_info.hls_key:
-                                hls_key_arg = f' --hls-key "{appx_info.hls_key}"'
-                            cmd = f'yt-dlp --concurrent-fragments 5 {appx_hdr_args} --extractor-args "generic:is_live=false" --no-keep-fragments{hls_key_arg} -o "{name}.mkv" "{url}" -R 25 --fragment-retries 25'
-                            os.system(cmd)
+                            cmd = f'yt-dlp --concurrent-fragments 16 {appx_hdr_args} --extractor-args "generic:is_live=false" --no-keep-fragments -o "{name}.mkv" "{url}" -R 25 --fragment-retries 25'
+                            await helper._run_shell_capture(cmd)
 
                             filename = f"{name}.mkv"
                             if prog:
@@ -1673,49 +1680,42 @@ async def drm_handler(bot: Client, m: Message):
                     else:
                         namef = name1
                         try:
-                            # -----------------------------------------
+                            pdf_headers = None
                             if need_referer:
-                                referer = "https://player.akamai.net.in/"
-                                ua = "Dalvik/2.1.0 (Linux; U; Android 10; Pixel 4a Build/QD4A.200805.003)"
-                                cmd = f'yt-dlp --add-header "Referer: {referer}" --add-header "User-Agent: {ua}" -o "{namef}.pdf" "{url}"'
-                            else:
-                                cmd = f'yt-dlp -o "{namef}.pdf" "{url}"'
+                                pdf_headers = {
+                                    "Referer": "https://player.akamai.net.in/",
+                                    "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; Pixel 4a Build/QD4A.200805.003)",
+                                }
+                            pdf_dest = f"{namef}.pdf"
+                            await helper.direct_download_file(url, pdf_dest, headers=pdf_headers)
 
-                            download_cmd = f"{cmd} -R 25 --fragment-retries 25"
-
-                            # -----------------------------------------
-                            # DOWNLOAD PDF
-                            # -----------------------------------------
-                            os.system(download_cmd)
-
-                            # -----------------------------------------
-                            # SEND PDF
-                            # -----------------------------------------
                             copy = await send_document_with_fallback(bot,
                                 chat_id=channel_id,
-                                document=f"{namef}.pdf",
+                                document=pdf_dest,
                                 caption=cc1,
                                 message_thread_id=upload_thread_id
                             )
 
                             count += 1
-                            os.remove(f"{namef}.pdf")
+                            if os.path.exists(pdf_dest):
+                                os.remove(pdf_dest)
 
                         except FloodWait as e:
                             await m.reply_text(str(e))
-                            time.sleep(e.x)
+                            await asyncio.sleep(getattr(e, "value", getattr(e, "x", 5)))
                             continue
 
                 elif ".ws" in url and  url.endswith(".ws"):
                     try:
                         await helper.pdf_download(f"{api_url}utkash-ws?url={url}&authorization={api_token}",f"{name}.html")
-                        time.sleep(1)
+                        await asyncio.sleep(1)
                         await send_document_with_fallback(bot, chat_id=channel_id, document=f"{name}.html", caption=cchtml, message_thread_id=upload_thread_id)
-                        os.remove(f'{name}.html')
+                        if os.path.exists(f'{name}.html'):
+                            os.remove(f'{name}.html')
                         count += 1
                     except FloodWait as e:
                         await m.reply_text(str(e))
-                        time.sleep(e.x)
+                        await asyncio.sleep(getattr(e, "value", getattr(e, "x", 5)))
                         continue    
                             
                 elif "cdn-wl-assets.classplus.co" in url and url.endswith(".zip"):
@@ -1733,48 +1733,55 @@ async def drm_handler(bot: Client, m: Message):
                                 message_thread_id=upload_thread_id
                             )
                             count += 1
-                            os.remove(pdf_path)
+                            if os.path.exists(pdf_path):
+                                os.remove(pdf_path)
                         else:
                             await m.reply_text(f"❌ Failed to extract PDF from ZIP: {url}")
                             failed_count += 1
                             
                     except FloodWait as e:
                         await m.reply_text(str(e))
-                        time.sleep(e.x)
+                        await asyncio.sleep(getattr(e, "value", getattr(e, "x", 5)))
                         continue
                     except Exception as e:
                         await m.reply_text(f"❌ Error processing ZIP: {str(e)}")
                         failed_count += 1
                         continue
 
-                elif any(ext in url for ext in [".jpg", ".jpeg", ".png"]):
+                elif any(ext in url.lower() for ext in [".jpg", ".jpeg", ".png"]):
                     try:
                         namef = name1
-                        ext = url.split('.')[-1]
-                        cmd = f'yt-dlp -o "{namef}.{ext}" "{url}"'
-                        download_cmd = f"{cmd} -R 25 --fragment-retries 25"
-                        os.system(download_cmd)
-                        copy = await send_photo_with_fallback(bot, chat_id=channel_id, photo=f'{namef}.{ext}', caption=ccimg, message_thread_id=upload_thread_id)
+                        _path_part = urllib.parse.urlparse(url).path
+                        ext = _path_part.rsplit('.', 1)[-1].lower() if '.' in _path_part else "jpg"
+                        if ext not in ("jpg", "jpeg", "png"):
+                            ext = "jpg"
+                        img_dest = f"{namef}.{ext}"
+                        await helper.direct_download_file(url, img_dest)
+                        copy = await send_photo_with_fallback(bot, chat_id=channel_id, photo=img_dest, caption=ccimg, message_thread_id=upload_thread_id)
                         count += 1
-                        os.remove(f'{namef}.{ext}')
+                        if os.path.exists(img_dest):
+                            os.remove(img_dest)
                     except FloodWait as e:
                         await m.reply_text(str(e))
-                        time.sleep(e.x)
+                        await asyncio.sleep(getattr(e, "value", getattr(e, "x", 5)))
                         continue    
 
-                elif any(ext in url for ext in [".mp3", ".wav", ".m4a"]):
+                elif any(ext in url.lower() for ext in [".mp3", ".wav", ".m4a"]):
                     try:
                         namef = name1
-                        ext = url.split('.')[-1]
-                        cmd = f'yt-dlp -o "{namef}.{ext}" "{url}"'
-                        download_cmd = f"{cmd} -R 25 --fragment-retries 25"
-                        os.system(download_cmd)
-                        copy = await send_document_with_fallback(bot, chat_id=channel_id, document=f'{namef}.{ext}', caption=ccm, message_thread_id=upload_thread_id)
+                        _path_part = urllib.parse.urlparse(url).path
+                        ext = _path_part.rsplit('.', 1)[-1].lower() if '.' in _path_part else "mp3"
+                        if ext not in ("mp3", "wav", "m4a"):
+                            ext = "mp3"
+                        aud_dest = f"{namef}.{ext}"
+                        await helper.direct_download_file(url, aud_dest)
+                        copy = await send_document_with_fallback(bot, chat_id=channel_id, document=aud_dest, caption=ccm, message_thread_id=upload_thread_id)
                         count += 1
-                        os.remove(f'{namef}.{ext}')
+                        if os.path.exists(aud_dest):
+                            os.remove(aud_dest)
                     except FloodWait as e:
                         await m.reply_text(str(e))
-                        time.sleep(e.x)
+                        await asyncio.sleep(getattr(e, "value", getattr(e, "x", 5)))
                         continue    
                 elif "dragoapi.vercel.app" in url:
                     current_error_msg = None
@@ -2363,8 +2370,10 @@ async def drm_handler(bot: Client, m: Message):
                 continue
 
     except Exception as e:
-        await m.reply_text(e)
-        time.sleep(2)
+        await m.reply_text(str(e))
+        await asyncio.sleep(2)
+    finally:
+        globals.processing_request = False
 
     success_count = len(links) - failed_count
     video_count = v2_count + mpd_count + m3u8_count + yt_count + drm_count + zip_count + other_count
