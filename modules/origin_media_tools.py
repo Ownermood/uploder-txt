@@ -17,7 +17,6 @@ from urllib.parse import urlsplit
 from pypdf import PdfReader, PdfWriter
 import yt_dlp
 
-MAX_VIDEO_BYTES = 1024 * 1024 * 1024
 MAX_PDF_BYTES = 100 * 1024 * 1024
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".m3u8"}
 
@@ -65,7 +64,6 @@ def download_public_video(url: str, output_dir: str) -> tuple[str, str]:
         "fragment_retries": 8,
         "concurrent_fragment_downloads": 4,
         "socket_timeout": 30,
-        "max_filesize": MAX_VIDEO_BYTES,
         "overwrites": False,
     }
     try:
@@ -86,9 +84,6 @@ def download_public_video(url: str, output_dir: str) -> tuple[str, str]:
         raise RuntimeError("Download ke baad video file nahi mili.")
     candidates.sort(key=os.path.getmtime, reverse=True)
     path = candidates[0]
-    if os.path.getsize(path) > MAX_VIDEO_BYTES:
-        os.remove(path)
-        raise ValueError("Video 1 GB limit se badi hai.")
     title = str((info or {}).get("title") or Path(path).stem)
     return path, title
 
