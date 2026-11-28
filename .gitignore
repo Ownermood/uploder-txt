@@ -9,6 +9,7 @@ youtube_cookies.txt
 downloads/
 origin_tmp/
 origin_sessions.db*
+local_bot_db.json
 temp_zip_*/
 *.mp4
 *.mkv

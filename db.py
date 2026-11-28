@@ -36,6 +36,16 @@ class Database:
         
     def _connect_with_retry(self, max_retries: int, retry_delay: float):
         """Establish MongoDB connection with retry mechanism"""
+        # Termux / Android fix: dnspython fails if /etc/resolv.conf is absent
+        if not os.path.exists("/etc/resolv.conf"):
+            try:
+                import dns.resolver
+                res = dns.resolver.Resolver(configure=False)
+                res.nameservers = ["8.8.8.8", "1.1.1.1"]
+                dns.resolver.default_resolver = res
+            except Exception:
+                pass
+
         for attempt in range(1, max_retries + 1):
             try:
                 print(f"{Fore.YELLOW}⌛ Attempt {attempt}/{max_retries}: Connecting to MongoDB...{Style.RESET_ALL}")
@@ -43,9 +53,9 @@ class Database:
                 # Enhanced connection parameters
                 self.client = MongoClient(
                     MONGO_URL,
-                    serverSelectionTimeoutMS=20000,
-                    connectTimeoutMS=20000,
-                    socketTimeoutMS=30000,
+                    serverSelectionTimeoutMS=10000,
+                    connectTimeoutMS=10000,
+                    socketTimeoutMS=20000,
                     tlsCAFile=certifi.where(),
                     retryWrites=True,
                     retryReads=True
@@ -574,14 +584,191 @@ class Database:
         """Context manager exit - close connection"""
         self.close()
 
+class LocalFallbackDatabase:
+    """Thread-safe local JSON fallback used when MongoDB Atlas is unavailable or has bad auth."""
+    def __init__(self, path: str = "local_bot_db.json"):
+        import json, threading
+        self._json = json
+        self._lock = threading.Lock()
+        self._path = path
+        self.client = None
+        self.db = None
+        self.users = None
+        self.settings = None
+        self._data = {"users": {}, "settings": {}, "topics": {}}
+        self._load()
+
+    def _load(self):
+        if os.path.isfile(self._path):
+            try:
+                with open(self._path, "r", encoding="utf-8") as f:
+                    loaded = self._json.load(f)
+                if isinstance(loaded, dict):
+                    for k in ("users", "settings", "topics"):
+                        if isinstance(loaded.get(k), dict):
+                            self._data[k] = loaded[k]
+            except Exception:
+                pass
+
+    def _save(self):
+        try:
+            with open(self._path, "w", encoding="utf-8") as f:
+                self._json.dump(self._data, f, indent=2, default=str)
+        except Exception:
+            pass
+
+    def is_admin(self, user_id: int) -> bool:
+        try:
+            return int(user_id) in ADMINS or int(user_id) == int(OWNER_ID) or int(user_id) == int(OWNER)
+        except Exception:
+            return False
+
+    def get_user(self, user_id: int, bot_username: str = "default"):
+        key = f"{bot_username}:{user_id}"
+        with self._lock:
+            u = self._data["users"].get(key)
+            if not u:
+                return None
+            out = dict(u)
+            if isinstance(out.get("expiry_date"), str):
+                try:
+                    out["expiry_date"] = datetime.fromisoformat(out["expiry_date"])
+                except Exception:
+                    pass
+            return out
+
+    def is_user_authorized(self, user_id: int, bot_username: str = "default") -> bool:
+        if self.is_admin(user_id):
+            return True
+        user = self.get_user(user_id, bot_username)
+        if not user:
+            return False
+        exp = user.get("expiry_date")
+        if isinstance(exp, datetime):
+            return exp > datetime.now()
+        return True
+
+    def add_user(self, user_id: int, name: str, days: int, bot_username: str = "default"):
+        expiry_date = datetime.now() + timedelta(days=int(days))
+        key = f"{bot_username}:{user_id}"
+        with self._lock:
+            self._data["users"][key] = {
+                "user_id": int(user_id),
+                "name": str(name),
+                "bot_username": bot_username,
+                "expiry_date": expiry_date.isoformat(),
+                "added_date": datetime.now().isoformat(),
+            }
+            self._save()
+        return True, expiry_date
+
+    def remove_user(self, user_id: int, bot_username: str = "default"):
+        key = f"{bot_username}:{user_id}"
+        with self._lock:
+            existed = key in self._data["users"]
+            self._data["users"].pop(key, None)
+            self._save()
+        return existed
+
+    def list_users(self, bot_username: str = "default"):
+        out = []
+        with self._lock:
+            for u in self._data["users"].values():
+                if u.get("bot_username") == bot_username:
+                    item = dict(u)
+                    if isinstance(item.get("expiry_date"), str):
+                        try:
+                            item["expiry_date"] = datetime.fromisoformat(item["expiry_date"])
+                        except Exception:
+                            pass
+                    out.append(item)
+        return out
+
+    def get_log_channel(self, bot_username: str = "default"):
+        with self._lock:
+            return self._data["settings"].get(f"log_channel:{bot_username}")
+
+    def set_log_channel(self, bot_username: str, channel_id: int):
+        with self._lock:
+            self._data["settings"][f"log_channel:{bot_username}"] = int(channel_id)
+            self._save()
+        return True
+
+    def list_bot_usernames(self):
+        with self._lock:
+            return sorted({u.get("bot_username", "default") for u in self._data["users"].values()})
+
+    def get_user_expiry_info(self, user_id: int, bot_username: str = "default"):
+        user = self.get_user(user_id, bot_username)
+        if not user:
+            return None
+        exp = user.get("expiry_date")
+        days_left = max(0, (exp - datetime.now()).days) if isinstance(exp, datetime) else 999
+        return {"name": user.get("name", ""), "expiry_date": exp, "days_left": days_left}
+
+    def get_topic_thread(self, bot_username: str, channel_id: int, topic_name: str):
+        key = f"{bot_username}:{channel_id}:{topic_name.strip().lower()}"
+        with self._lock:
+            entry = self._data["topics"].get(key)
+            return int(entry["thread_id"]) if entry else None
+
+    def save_topic_thread(self, bot_username: str, channel_id: int, topic_name: str, thread_id: int):
+        key = f"{bot_username}:{channel_id}:{topic_name.strip().lower()}"
+        with self._lock:
+            self._data["topics"][key] = {
+                "bot_username": bot_username,
+                "channel_id": int(channel_id),
+                "topic_name": topic_name.strip(),
+                "thread_id": int(thread_id),
+                "last_used": datetime.now().isoformat(),
+            }
+            self._save()
+        return True
+
+    def get_all_topics(self, bot_username: str, channel_id: int):
+        out = []
+        with self._lock:
+            for t in self._data["topics"].values():
+                if t.get("bot_username") == bot_username and int(t.get("channel_id", 0)) == int(channel_id):
+                    out.append(dict(t))
+        return out
+
+    def cleanup_old_topics(self, bot_username: str, days: int = 30):
+        cutoff = datetime.now() - timedelta(days=days)
+        removed = 0
+        with self._lock:
+            for k in list(self._data["topics"].keys()):
+                t = self._data["topics"][k]
+                if t.get("bot_username") != bot_username:
+                    continue
+                try:
+                    if datetime.fromisoformat(t.get("last_used", "")) < cutoff:
+                        del self._data["topics"][k]
+                        removed += 1
+                except Exception:
+                    pass
+            if removed:
+                self._save()
+        return removed
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+
+
 # 🔰 Startup Message
 print(f"\n{Fore.CYAN}{'='*50}")
 print(f"🤖 Initializing DRM Handler Bot Database")
 print(f"{'='*50}{Style.RESET_ALL}\n")
 
-# 🔌 Connect to DB with error handling
+# 🔌 Connect to DB with automatic local fallback (never crashes on bad Atlas auth/offline)
 try:
-    db = Database(max_retries=3, retry_delay=2)
+    db = Database(max_retries=2, retry_delay=1)
 except Exception as e:
-    print(f"{Fore.RED}✕ Fatal Error: DB initialization failed!{Style.RESET_ALL}")
-    raise
+    print(f"{Fore.YELLOW}⚠️ MongoDB unavailable ({e}). Switching to LocalFallbackDatabase (local_bot_db.json)!{Style.RESET_ALL}")
+    db = LocalFallbackDatabase()
