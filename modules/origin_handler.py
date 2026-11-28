@@ -13,6 +13,11 @@ from pyrogram import Client, filters
 from pyrogram.enums import ParseMode
 from pyrogram.handlers import CallbackQueryHandler, MessageHandler
 from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+try:
+    from pyrogram.errors import ListenerTimeout as _ListenerTimeout
+    _ASK_TIMEOUT = (asyncio.TimeoutError, _ListenerTimeout)
+except ImportError:
+    _ASK_TIMEOUT = (asyncio.TimeoutError,)
 
 from db import db as main_db
 from origin_client import (
@@ -479,7 +484,11 @@ async def _show_dashboard(bot: Client, user_id: int, target_msg: Message, force_
             await _safe_edit(target_msg, "⏳ Loading batch sections & lectures...")
             catalog = await asyncio.to_thread(client.scan_catalog)
             st["catalog"] = catalog
-        batch_name = catalog.get("batch_name") or "Selected Batch"
+        chosen = st.get("chosen_batch") or {}
+        batch_name = (
+            chosen.get("title") if chosen.get("id") == client.course_id and chosen.get("title")
+            else catalog.get("batch_name")
+        ) or "Selected Batch"
         store.set_active_course(user_id, client.course_id, batch_name)
         sec_map: dict[str, list[dict[str, Any]]] = catalog.get("sections") or {}
         sec_names = list(sec_map.keys())
@@ -712,26 +721,44 @@ async def _run_origin_engine(
 
 async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain: bool = False) -> None:
     base_url = ORIGIN_BASE_URL
+    junk: list[Message] = []
+
+    async def _ask(text: str) -> Message:
+        ans = await bot.ask(chat_id, text, timeout=120)
+        if getattr(ans, "sent_message", None):
+            junk.append(ans.sent_message)
+        junk.append(ans)
+        return ans
+
+    async def _cleanup() -> None:
+        for jm in junk:
+            try:
+                await jm.delete()
+            except Exception:
+                pass
+        junk.clear()
+
+    retry_cb = "og_login_custom" if custom_domain else "og_login_origin"
     try:
         if custom_domain:
-            dom_msg = await bot.ask(chat_id, "🌐 Send your Graphy site URL (e.g. `https://www.origincoaching.co.in`):", timeout=120)
+            dom_msg = await _ask("🌐 **Step 1/3** — Send your Graphy site URL\n(e.g. `https://www.origincoaching.co.in`):")
             raw_dom = (dom_msg.text or "").strip().rstrip("/")
             if not raw_dom.startswith(("http://", "https://")):
                 raw_dom = f"https://{raw_dom}"
             base_url = raw_dom
 
-        email_msg = await bot.ask(chat_id, "📧 Send your registered **Email**:", timeout=120)
+        step = "2/3" if custom_domain else "1/2"
+        email_msg = await _ask(f"📧 **Step {step}** — Send your registered **Email**:")
         email = (email_msg.text or "").strip()
         if not email or "@" not in email:
+            await _cleanup()
             await bot.send_message(chat_id, "❌ Invalid email. Tap Login again to retry.", reply_markup=_welcome_kb())
             return
 
-        pass_msg = await bot.ask(chat_id, "🔑 Send your **Password** (will be auto-deleted immediately):", timeout=120)
+        step = "3/3" if custom_domain else "2/2"
+        pass_msg = await _ask(f"🔑 **Step {step}** — Send your **Password** (auto-deleted):")
         password = (pass_msg.text or "").strip()
-        try:
-            await pass_msg.delete()
-        except Exception:
-            pass
+        await _cleanup()
         if not password:
             await bot.send_message(chat_id, "❌ Empty password. Tap Login again.", reply_markup=_welcome_kb())
             return
@@ -749,18 +776,19 @@ async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain:
         st = _ustate(user_id)
         st["batches"] = batches
         st.pop("catalog", None)
-        await status.edit_text(
-            f"Login Successful\n{DIV}\nYour account has been connected successfully.\nFound **{len(batches)}** enrolled batch(es).\n{DIV}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📚 View My Batches", callback_data="og_batches")]]),
-        )
-    except asyncio.TimeoutError:
+        st["batch_page"] = 0
+        await status.edit_text(f"✅ Login successful — {email}\nFound **{len(batches)}** batch(es). Loading list...")
+        await _show_batches(bot, user_id, status, force_refresh=False, page=0)
+    except _ASK_TIMEOUT:
+        await _cleanup()
         await bot.send_message(chat_id, "⏱️ Login timed out. Tap Login again whenever ready.", reply_markup=_welcome_kb())
     except Exception as exc:
+        await _cleanup()
         await bot.send_message(
             chat_id,
             f"❌ Login Failed: {exc}",
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔄 Retry Login", callback_data="og_login_origin")],
+                [InlineKeyboardButton("🔄 Retry Login", callback_data=retry_cb)],
                 [InlineKeyboardButton("🏠 Main Menu", callback_data="back_to_main_menu")],
             ]),
         )
@@ -853,8 +881,10 @@ def register_origin_handlers(bot: Client) -> None:
             batches = st.get("batches") or []
             if 0 <= b_idx < len(batches):
                 chosen = batches[b_idx]
+                st["chosen_batch"] = {"id": chosen["id"], "title": chosen.get("title", "")}
                 oc = await _get_client(user_id)
                 if oc:
+                    await _safe_edit(msg, f"⏳ Opening **{chosen.get('title', 'batch')[:60]}**...")
                     await asyncio.to_thread(oc.select_batch, chosen["id"], chosen.get("title", ""))
                     store.set_active_course(user_id, chosen["id"], chosen.get("title", ""))
                     st.pop("catalog", None)
@@ -1076,7 +1106,7 @@ def register_origin_handlers(bot: Client) -> None:
                 gc_id = int(raw_gid)
                 store.update_prefs(user_id, target_chat_id=gc_id)
                 asyncio.create_task(_run_origin_engine(client, user_id, msg.chat.id, gc_id, items, bname))
-            except asyncio.TimeoutError:
+            except _ASK_TIMEOUT:
                 await client.send_message(msg.chat.id, "⏱️ Timed out waiting for Group ID.")
             return
 
@@ -1171,7 +1201,7 @@ def register_origin_handlers(bot: Client) -> None:
                 if val:
                     store.update_prefs(user_id, extracted_by=val, footer_label=f"➥ 🌷 {val} 🌷")
                     await client.send_message(msg.chat.id, f"✅ Extracted By updated to **{val}**.")
-            except asyncio.TimeoutError:
+            except _ASK_TIMEOUT:
                 pass
             return
 

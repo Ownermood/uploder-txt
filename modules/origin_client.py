@@ -713,15 +713,60 @@ class OriginClient:
         raw = AES.new(key, AES.MODE_CBC, iv).decrypt(ct)
         return OriginClient._unpad_pkcs7(raw).decode("utf-8", "ignore")
 
+    _NOISE_TITLE_RE = re.compile(
+        r"^(?:\d{1,2}:\d{2}(?::\d{2})?|\d+\s*(?:min|mins|minutes|sec|hrs?)\.?|video|pdf|live ?class|"
+        r"recording|locked|preview|free|start|resume|completed|new|play|download|view)$",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _clean_text_lines(fragment: str) -> list[str]:
+        frag = re.sub(r"<(script|style|svg)[^>]*>.*?</\1>", " ", fragment, flags=re.IGNORECASE | re.DOTALL)
+        frag = re.sub(r"<[^>]+>", "\n", frag)
+        out = []
+        for ln in html_lib.unescape(frag).split("\n"):
+            ln = re.sub(r"\s+", " ", ln).strip()
+            if ln and not OriginClient._NOISE_TITLE_RE.match(ln):
+                out.append(ln)
+        return out
+
+    @staticmethod
+    def _extract_item_title(tag: str, chunk: str) -> str:
+        """Best-effort title for a Graphy courseItem/courseSubItem across theme variants."""
+        for attr in ("data-title", "data-name", "title", "aria-label", "data-label"):
+            am = re.search(rf"""\b{attr}=["']([^"']+)["']""", tag, re.IGNORECASE)
+            if am:
+                val = html_lib.unescape(am.group(1)).strip()
+                if val and not HEX24_RE.fullmatch(val):
+                    return val
+        # Elements whose class looks like a title/name/heading (title, itemTitle, item-title, section-name, ...)
+        for em in re.finditer(
+            r"""<(div|span|p|a|h[1-6]|label|strong|b)\b[^>]*class=["'][^"']*(?:title|name|heading|label)[^"']*["'][^>]*>""",
+            chunk,
+            re.IGNORECASE,
+        ):
+            cls = re.search(r"""class=["']([^"']*)["']""", em.group(0), re.IGNORECASE).group(1).lower()
+            if any(bad in cls for bad in ("subtitle", "duration", "time", "icon", "lock", "count", "meta")):
+                continue
+            lines = OriginClient._clean_text_lines(chunk[em.end(): em.end() + 600])
+            if lines:
+                return lines[0]
+        for hm in re.finditer(r"<(h[1-6]|strong|b)\b[^>]*>(.*?)</\1>", chunk, re.IGNORECASE | re.DOTALL):
+            lines = OriginClient._clean_text_lines(hm.group(2))
+            if lines:
+                return lines[0]
+        lines = OriginClient._clean_text_lines(chunk[:1500])
+        return lines[0] if lines else ""
+
     @staticmethod
     def _parse_take_html_outline(
         html_doc: str,
         target_cid: str,
         batch_thumb: str = "",
     ) -> dict[str, list[dict[str, Any]]]:
-        """Parse Graphy/Spayee /take HTML DOM for exact portal sections (label) & items (video/liveclass)."""
+        """Parse Graphy/Spayee /take HTML DOM for exact portal sections (label) & items (video/liveclass/pdf)."""
         token_re = re.compile(
-            r"""<div\s+[^>]*class=["'][^"']*\b(courseItem|courseSubItem)\b[^"']*["'][^>]*>""",
+            r"""<(?:div|li|a)\s+[^>]*class=["'][^"']*\b(courseItem|courseSubItem)\b[^"']*["'][^>]*>""",
             re.IGNORECASE | re.DOTALL,
         )
         matches = list(token_re.finditer(html_doc))
@@ -729,38 +774,37 @@ class OriginClient:
             return {}
 
         sections: dict[str, list[dict[str, Any]]] = {}
-        cur_section = "General Lectures"
+        default_section = "General Lectures"
+        cur_section = default_section
+        label_seen = False
         seen_ids: set[str] = set()
+        sec_counter: dict[str, int] = {}
 
         for idx, m in enumerate(matches):
             tag = m.group(0)
             kind = m.group(1)
             start = m.end()
             end = matches[idx + 1].start() if idx + 1 < len(matches) else len(html_doc)
-            chunk = html_doc[start : min(end, start + 2500)]
+            chunk = html_doc[start : min(end, start + 3000)]
 
             id_m = re.search(r"""data-id=["']([^"']+)["']""", tag)
             type_m = re.search(r"""data-type=["']([^"']+)["']""", tag)
-            if not id_m or not type_m:
-                continue
-            item_id = id_m.group(1).strip()
-            item_type = type_m.group(1).strip().lower()
-
-            title_m = re.search(
-                r"""<div[^>]*class=["'][^"']*\btitle\b[^"']*["'][^>]*>(.*?)</div>""",
-                chunk,
-                re.IGNORECASE | re.DOTALL,
+            item_type = type_m.group(1).strip().lower() if type_m else ""
+            # Section headers: data-type=label, or a top-level courseItem without a playable type
+            is_label = item_type in ("label", "section", "chapter", "folder") or (
+                kind.lower() == "courseitem" and not item_type
             )
-            title = ""
-            if title_m:
-                raw_t = re.sub(r"<[^>]+>", " ", title_m.group(1))
-                title = html_lib.unescape(re.sub(r"\s+", " ", raw_t)).strip()
+            title = OriginClient._extract_item_title(tag, chunk)
 
-            if item_type == "label":
+            if is_label:
                 if title:
                     cur_section = title
+                    label_seen = True
                 continue
 
+            if not id_m:
+                continue
+            item_id = id_m.group(1).strip()
             if item_type not in ("video", "liveclass", "liveclassrecording", "pdf"):
                 continue
 
@@ -769,8 +813,11 @@ class OriginClient:
                 continue
             seen_ids.add(norm_id)
 
-            sec_name = cur_section if kind == "courseSubItem" else "General Lectures"
-            final_title = title or f"Lecture {len(seen_ids)}"
+            # Top-level items before any section header stay in "General"; everything after a header belongs to it
+            sec_name = cur_section if (label_seen or kind.lower() == "coursesubitem") else default_section
+            sec_counter[sec_name] = sec_counter.get(sec_name, 0) + 1
+            kind_word = "PDF" if item_type == "pdf" else "Lecture"
+            final_title = title or f"{kind_word} {sec_counter[sec_name]}"
             sections.setdefault(sec_name, []).append(
                 {
                     "id": norm_id,
