@@ -40,6 +40,7 @@ RUN wget -q https://github.com/axiomatic-systems/Bento4/archive/v1.6.0-639.zip \
 COPY sainibots.txt .
 RUN pip install --upgrade pip \
     && pip install -r sainibots.txt \
+    && pip install --no-deps pyromod==3.1.0 \
     && pip install -U yt-dlp psutil
 
 # ── App files ────────────────────────────────────────────────────────────────────
