@@ -120,7 +120,7 @@ async def ytm_handler(bot: Client, m: Message):
         await input.delete(True)
     else:
         await m.reply_text("**Invalid input. Send either a .txt file or YouTube links set**")
-        globals.processing_request = False
+        globals.finish_task(user_id)
         return
  
     try:
@@ -129,7 +129,7 @@ async def ytm_handler(bot: Client, m: Message):
         for i in range(arg-1, len(links)):  # Iterate over each link
             if globals.is_cancel_requested(user_id):
                 await m.reply_text("🚦**STOPPED**🚦")
-                globals.processing_request = False
+                globals.finish_task(user_id)
                 
                 return
             Vxy = links[i][1].replace("www.youtube-nocookie.com/embed/", "youtu.be/").replace("www.youtube.com/embed/", "youtu.be/").replace("youtube.com/embed/", "youtu.be/")
