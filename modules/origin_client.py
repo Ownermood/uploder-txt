@@ -1459,7 +1459,7 @@ class OriginClient:
         return False
 
     @staticmethod
-    def _candidate_keys_from_bytes(apk_key: bytes, f: bytes) -> list[bytes]:
+    def _candidate_keys_from_bytes(apk_key: bytes, f: bytes, _depth: int = 0) -> list[bytes]:
         cands: list[bytes] = []
         if not f:
             return cands
@@ -1496,6 +1496,49 @@ class OriginClient:
                 pass
         if len(f) >= 16:
             cands.append(f[0:16])
+        # Text-encoded keys (hex / base64) of any length, e.g. 64-char hex of a 32-byte wrapped key
+        if _depth < 2:
+            txt = stripped
+            decoded: Optional[bytes] = None
+            if len(txt) % 2 == 0 and len(txt) >= 32 and re.fullmatch(rb"[0-9a-fA-F]+", txt):
+                decoded = bytes.fromhex(txt.decode("ascii"))
+            elif len(txt) >= 22 and re.fullmatch(rb"[A-Za-z0-9+/=_-]+", txt):
+                try:
+                    decoded = base64.b64decode(txt + b"=" * (-len(txt) % 4), altchars=b"-_" if (b"-" in txt or b"_" in txt) else None)
+                except Exception:
+                    decoded = None
+            if decoded and decoded != f and len(decoded) >= 16:
+                cands.extend(OriginClient._candidate_keys_from_bytes(apk_key, decoded, _depth + 1))
+        # Generic wrapped-key search over 16-byte blocks (covers 64/80/96-byte Spayee variants)
+        if len(f) % 16 == 0 and 32 <= len(f) <= 128:
+            blocks = [f[i : i + 16] for i in range(0, len(f), 16)]
+            cands.extend(blocks)
+            if apk_key and len(apk_key) in (16, 24, 32):
+                for i, bi in enumerate(blocks):
+                    try:
+                        s_i = AES.new(apk_key, AES.MODE_ECB).decrypt(bi)
+                    except Exception:
+                        continue
+                    cands.append(s_i)
+                    for j, bj in enumerate(blocks):
+                        if i == j:
+                            continue
+                        try:
+                            cands.append(AES.new(s_i, AES.MODE_ECB).decrypt(bj))
+                            cands.append(AES.new(apk_key, AES.MODE_CBC, bi).decrypt(bj))
+                        except Exception:
+                            pass
+                if len(f) >= 32:
+                    try:
+                        dec_all = AES.new(apk_key, AES.MODE_CBC, f[:16]).decrypt(f[16:])
+                        dec_all = OriginClient._unpad_pkcs7(dec_all)
+                        if len(dec_all) >= 16:
+                            cands.append(dec_all[:16])
+                            hexish = dec_all.strip()
+                            if re.fullmatch(rb"[0-9a-fA-F]{32}", hexish[:32] or b""):
+                                cands.append(bytes.fromhex(hexish[:32].decode("ascii")))
+                    except Exception:
+                        pass
         # Deduplicate while preserving order
         seen: set[bytes] = set()
         out: list[bytes] = []
@@ -1624,6 +1667,11 @@ class OriginClient:
                     if matched:
                         break
                 if not matched:
+                    _rk = raw_key_cache.get(seg0_kuri or "", b"")
+                    self._last_key_diag = (
+                        f"no working key (key {len(_rk)}B, start={_rk[:6].hex()}, "
+                        f"{len(seg0_cands)} tried, apk={'yes' if apk_key else 'no'})"
+                    )
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
                     verified_key[seg0_kuri or ""] = seg0_cands[0]
                     if len(seg0_raw) % 16 == 0:
@@ -1727,6 +1775,7 @@ class OriginClient:
             raise RuntimeError("Cancelled by user.")
 
         apk_key = self._get_apk_key(target_cid)
+        self._last_key_diag = ""
         os.makedirs(work_dir, exist_ok=True)
 
         info, stream_url = self._fetch_item_stream_info(vid, target_cid, item_type=item_type)
@@ -1849,6 +1898,10 @@ class OriginClient:
                     last_ff_err = (res.stderr or b"").decode("utf-8", "ignore").strip()[-240:] or last_ff_err
 
             if not merged_ok:
+                diag = getattr(self, "_last_key_diag", "")
+                self._last_key_diag = ""
+                if diag:
+                    raise RuntimeError(f"Decryption failed: {diag}")
                 raise RuntimeError(f"Stream download/merge failed: {last_ff_err or 'invalid stream data'}")
         finally:
             for tmp in (v_ts, a_ts):
