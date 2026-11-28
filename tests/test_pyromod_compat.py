@@ -59,6 +59,38 @@ class ListenerRegistryTests(unittest.TestCase):
         self.assertIs(registry[PyromodListenerTypes.MESSAGE], registry[PyrogramListenerTypes.MESSAGE])
         self.assertIs(registry[PyromodListenerTypes.CALLBACK_QUERY], registry[PyrogramListenerTypes.CALLBACK_QUERY])
 
+
+    def test_real_pyrofork_pyromod_message_handler_dispatch_check(self):
+        # This exercises the exact Pyromod MessageHandler path that previously
+        # raised KeyError when the two libraries used different Enum classes.
+        import asyncio
+        from types import SimpleNamespace
+
+        from pyromod import Client
+        from pyromod.types import Identifier, ListenerTypes as RealPyromodTypes
+        from pyrogram.enums import ListenerTypes as RealPyrogramTypes
+        from pyrogram.handlers import MessageHandler
+
+        client = Client(
+            "pyromod-compat-test",
+            api_id=12345,
+            api_hash="0" * 32,
+            in_memory=True,
+        )
+        ensure_listener_registry(client, RealPyromodTypes, RealPyrogramTypes)
+
+        message = SimpleNamespace(
+            id=1,
+            chat=SimpleNamespace(id=12345, username=None),
+            from_user=None,
+        )
+        handler = MessageHandler(lambda _client, _message: None)
+        matched, listener = asyncio.run(
+            handler.check_if_has_matching_listener(client, message)
+        )
+        self.assertFalse(matched)
+        self.assertIsNone(listener)
+
     def test_rejects_non_mutable_registry(self):
         client = FakeClient([])
         with self.assertRaises(TypeError):
