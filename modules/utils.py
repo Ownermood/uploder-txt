@@ -19,14 +19,14 @@ class Timer:
             return True  
         return False  
 
-# ── Rolling-window speed tracker ──────────────────────────────────────────────
+# ── Per-message upload progress state ─────────────────────────────────────────
 class SpeedTracker:
-    """Track real-time speed using a sliding window of the last N samples."""
+    """Track one upload's speed without mixing concurrent uploads."""
     def __init__(self, window=8):
-        self._samples = collections.deque(maxlen=window)   # (time, bytes)
+        self._samples = collections.deque(maxlen=window)
 
     def update(self, current_bytes: int):
-        self._samples.append((time.time(), current_bytes))
+        self._samples.append((time.monotonic(), current_bytes))
 
     @property
     def speed(self) -> float:
@@ -35,10 +35,13 @@ class SpeedTracker:
         t0, b0 = self._samples[0]
         t1, b1 = self._samples[-1]
         dt = t1 - t0
-        return (b1 - b0) / dt if dt > 0 else 0.0
+        return max(0.0, (b1 - b0) / dt) if dt > 0 else 0.0
 
-# Global speed tracker (one per upload session – reset via SpeedTracker())
-_speed_tracker = SpeedTracker()
+
+# Keyed by the progress message, so simultaneous uploads never share speed or throttle state.
+_progress_states = {}
+_progress_lock = asyncio.Lock()
+_PROGRESS_INTERVAL = 4.0
 
 def hrb(value, digits=2, delim="", postfix=""):  
     """Return a human-readable file size."""  
@@ -89,41 +92,49 @@ _EMPTY   = "░"
 BAR_LEN  = 12
 
 async def progress_bar(current, total, reply, start):
-    if not timer.can_send():
-        return
+    """Update progress independently for each upload message."""
+    message_key = (
+        getattr(getattr(reply, "chat", None), "id", None),
+        getattr(reply, "id", id(reply)),
+    )
+    now = time.monotonic()
 
-    now  = time.time()
-    diff = now - start
-    if diff < 0.5:
-        return
+    async with _progress_lock:
+        state = _progress_states.get(message_key)
+        if state is None:
+            state = {"tracker": SpeedTracker(), "last_update": 0.0}
+            _progress_states[message_key] = state
+        if now - state["last_update"] < _PROGRESS_INTERVAL and current < total:
+            return
+        state["last_update"] = now
+        tracker = state["tracker"]
+        tracker.update(current)
 
-    # update rolling speed
-    _speed_tracker.update(current)
-    speed = _speed_tracker.speed or (current / diff if diff > 0 else 0)
-
-    perc_val = current * 100 / total if total else 0
-    perc     = f"{perc_val:.1f}%"
-
-    remaining_bytes = total - current
-    eta  = hrt(remaining_bytes / speed, precision=2) if speed > 0 else "—"
-    sp   = hrb(speed) + "/s"
-    tot  = hrb(total)
-    cur  = hrb(current)
-
-    filled         = int(perc_val / 100 * BAR_LEN)
-    bar            = _FILLED * filled + _EMPTY * (BAR_LEN - filled)
+    elapsed = max(0.0, time.time() - start)
+    speed = tracker.speed or (current / elapsed if elapsed > 0 else 0.0)
+    percent_value = min(100.0, (current * 100 / total)) if total else 0.0
+    remaining = max(0, total - current)
+    eta = hrt(remaining / speed, precision=2) if speed > 0 else "—"
+    speed_text = f"{hrb(speed)}/s"
+    total_text = hrb(total) or "0 B"
+    current_text = hrb(current) or "0 B"
+    filled = min(BAR_LEN, int(percent_value / 100 * BAR_LEN))
+    bar = _FILLED * filled + _EMPTY * (BAR_LEN - filled)
 
     try:
         await reply.edit(
-            f"╭──⚡ 𝗨𝗣𝗟𝗢𝗔𝗗𝗜𝗡𝗚 ⚡──╮\n"
-            f"┣ [{bar}] {perc}\n"
-            f"┣ 🚀 Speed   : {sp}\n"
-            f"┣ 📂 Done    : {cur} / {tot}\n"
-            f"┣ ⏳ ETA     : {eta}\n"
+            f"╭──⚡ 𝗨𝗣𝗟𝗢𝗔𝗗𝗜𝗡𝗚 ⚡──╮\\n"
+            f"┣ [{bar}] {percent_value:.1f}%\\n"
+            f"┣ 🚀 Speed   : {speed_text}\\n"
+            f"┣ 📂 Done    : {current_text} / {total_text}\\n"
+            f"┣ ⏳ ETA     : {eta}\\n"
             f"╰── 𖤓 {CREDIT} 𖤓 ──╯"
         )
-    except FloodWait as e:
-        await asyncio.sleep(e.value if hasattr(e, 'value') else e.x)
+    except FloodWait as exc:
+        await asyncio.sleep(exc.value if hasattr(exc, "value") else exc.x)
     except Exception:
         pass
-
+    finally:
+        if total and current >= total:
+            async with _progress_lock:
+                _progress_states.pop(message_key, None)
