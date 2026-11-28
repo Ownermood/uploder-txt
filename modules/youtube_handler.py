@@ -62,123 +62,121 @@ async def getcookies_handler(client: Client, m: Message):
 
 #==========================================================================================================================================================================================
 async def ytm_handler(bot: Client, m: Message):
-        user_id = m.from_user.id if m.from_user else m.chat.id
-        globals.start_task(user_id)
+    user_id = m.from_user.id if m.from_user else m.chat.id
+    globals.start_task(user_id)
+    editable = await m.reply_text("**Input Type**\n\n<blockquote><b>01 •Send me the .txt file containing YouTube links\n02 •Send Single link or Set of YouTube multiple links</b></blockquote>")
+    input: Message = await bot.listen(editable.chat.id)
+    if input.document and input.document.file_name.endswith(".txt"):
+        x = await input.download()
+        file_name, ext = os.path.splitext(os.path.basename(x))
+        playlist_name = file_name.replace('_', ' ')
         try:
-        editable = await m.reply_text("**Input Type**\n\n<blockquote><b>01 •Send me the .txt file containing YouTube links\n02 •Send Single link or Set of YouTube multiple links</b></blockquote>")
-        input: Message = await bot.listen(editable.chat.id)
-        if input.document and input.document.file_name.endswith(".txt"):
-            x = await input.download()
-            file_name, ext = os.path.splitext(os.path.basename(x))
-            playlist_name = file_name.replace('_', ' ')
-            try:
-                with open(x, "r") as f:
-                    content = f.read()
-                content = content.split("\n")
-                links = []
-                for i in content:
-                    if "://" in i:
-                        links.append(i.split("://", 1))
-                os.remove(x)
-            except Exception:
-                 await m.reply_text("**Invalid file input.**")
-                 if os.path.exists(x):
-                     os.remove(x)
-    
-                 return
-    
-            await editable.edit(f"**•ᴛᴏᴛᴀʟ 🔗 ʟɪɴᴋs ғᴏᴜɴᴅ ᴀʀᴇ --__{len(links)}__--\n•sᴇɴᴅ ғʀᴏᴍ ᴡʜᴇʀᴇ ʏᴏᴜ ᴡᴀɴᴛ ᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ...")
-            try:
-                input0: Message = await bot.listen(editable.chat.id, timeout=20)
-                raw_text = input0.text
-                await input0.delete(True)
-            except asyncio.TimeoutError:
-                raw_text = '1'
-            
-            await editable.delete()
-            arg = int(raw_text)
-            count = int(raw_text)
-            try:
-                if raw_text == "1":
-                    playlist_message = await m.reply_text(f"<blockquote><b>⏯️Playlist : {playlist_name}</b></blockquote>")
-                    await bot.pin_chat_message(m.chat.id, playlist_message.id)
-                    message_id = playlist_message.id
-                    pinning_message_id = message_id + 1
-                    await bot.delete_messages(m.chat.id, pinning_message_id)
-            except Exception:
-                pass
-        
-        elif input.text:
-            content = input.text.strip()
+            with open(x, "r") as f:
+                content = f.read()
             content = content.split("\n")
             links = []
             for i in content:
                 if "://" in i:
                     links.append(i.split("://", 1))
-            count = 1
-            arg = 1
-            await editable.delete()
-            await input.delete(True)
-        else:
-            await m.reply_text("**Invalid input. Send either a .txt file or YouTube links set**")
-    
-            return
-     
+            os.remove(x)
+        except Exception:
+             await m.reply_text("**Invalid file input.**")
+             if os.path.exists(x):
+                 os.remove(x)
+             globals.finish_task(user_id)
+             return
+
+        await editable.edit(f"**•ᴛᴏᴛᴀʟ 🔗 ʟɪɴᴋs ғᴏᴜɴᴅ ᴀʀᴇ --__{len(links)}__--\n•sᴇɴᴅ ғʀᴏᴍ ᴡʜᴇʀᴇ ʏᴏᴜ ᴡᴀɴᴛ ᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ...")
         try:
-            ck_arg = f'--cookies "{cookies_file_path}"' if cookies_file_path and os.path.isfile(cookies_file_path) and os.path.getsize(cookies_file_path) > 0 else ""
-            aria_arg = '--external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16"' if shutil.which("aria2c") else ""
-            for i in range(arg-1, len(links)):  # Iterate over each link
-                if globals.is_cancel_requested(user_id):
-                    await m.reply_text("🚦**STOPPED**🚦")
+            input0: Message = await bot.listen(editable.chat.id, timeout=20)
+            raw_text = input0.text
+            await input0.delete(True)
+        except asyncio.TimeoutError:
+            raw_text = '1'
+        
+        await editable.delete()
+        arg = int(raw_text)
+        count = int(raw_text)
+        try:
+            if raw_text == "1":
+                playlist_message = await m.reply_text(f"<blockquote><b>⏯️Playlist : {playlist_name}</b></blockquote>")
+                await bot.pin_chat_message(m.chat.id, playlist_message.id)
+                message_id = playlist_message.id
+                pinning_message_id = message_id + 1
+                await bot.delete_messages(m.chat.id, pinning_message_id)
+        except Exception:
+            pass
     
-                    return
-                Vxy = links[i][1].replace("www.youtube-nocookie.com/embed/", "youtu.be/").replace("www.youtube.com/embed/", "youtu.be/").replace("youtube.com/embed/", "youtu.be/")
-                url = "https://" + Vxy
-                audio_title = "YouTube Audio"
-                try:
-                    oembed_url = f"https://www.youtube.com/oembed?url={url}&format=json"
-                    response = await asyncio.to_thread(requests.get, oembed_url, timeout=10)
-                    if response.status_code == 200:
-                        audio_title = response.json().get('title', 'YouTube Audio')
-                except Exception:
-                    pass
-                audio_title = audio_title.replace("_", " ").replace("/", " ").replace("\\", " ").replace(":", " ").replace('"', "")
-                name = f'{audio_title[:60]} {CREDIT}'.strip()
-                name1 = f'{audio_title} {CREDIT}'.strip()
-    
-                if "youtube.com" in url or "youtu.be" in url:
-                    prog = await m.reply_text(f"<i><b>Audio Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>")
-                    cmd = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s" {aria_arg}'
-                    print(f"Running command: {cmd}")
-                    proc = await asyncio.create_subprocess_shell(cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    elif input.text:
+        content = input.text.strip()
+        content = content.split("\n")
+        links = []
+        for i in content:
+            if "://" in i:
+                links.append(i.split("://", 1))
+        count = 1
+        arg = 1
+        await editable.delete()
+        await input.delete(True)
+    else:
+        await m.reply_text("**Invalid input. Send either a .txt file or YouTube links set**")
+        globals.processing_request = False
+        return
+ 
+    try:
+        ck_arg = f'--cookies "{cookies_file_path}"' if cookies_file_path and os.path.isfile(cookies_file_path) and os.path.getsize(cookies_file_path) > 0 else ""
+        aria_arg = '--external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16"' if shutil.which("aria2c") else ""
+        for i in range(arg-1, len(links)):  # Iterate over each link
+            if globals.is_cancel_requested(user_id):
+                await m.reply_text("🚦**STOPPED**🚦")
+                globals.processing_request = False
+                
+                return
+            Vxy = links[i][1].replace("www.youtube-nocookie.com/embed/", "youtu.be/").replace("www.youtube.com/embed/", "youtu.be/").replace("youtube.com/embed/", "youtu.be/")
+            url = "https://" + Vxy
+            audio_title = "YouTube Audio"
+            try:
+                oembed_url = f"https://www.youtube.com/oembed?url={url}&format=json"
+                response = await asyncio.to_thread(requests.get, oembed_url, timeout=10)
+                if response.status_code == 200:
+                    audio_title = response.json().get('title', 'YouTube Audio')
+            except Exception:
+                pass
+            audio_title = audio_title.replace("_", " ").replace("/", " ").replace("\\", " ").replace(":", " ").replace('"', "")
+            name = f'{audio_title[:60]} {CREDIT}'.strip()
+            name1 = f'{audio_title} {CREDIT}'.strip()
+
+            if "youtube.com" in url or "youtu.be" in url:
+                prog = await m.reply_text(f"<i><b>Audio Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>")
+                cmd = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s" {aria_arg}'
+                print(f"Running command: {cmd}")
+                proc = await asyncio.create_subprocess_shell(cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                await proc.communicate()
+                if not os.path.exists(f'{name}.mp3') and aria_arg:
+                    # Retry without aria2c
+                    cmd_fb = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s"'
+                    proc = await asyncio.create_subprocess_shell(cmd_fb, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
                     await proc.communicate()
-                    if not os.path.exists(f'{name}.mp3') and aria_arg:
-                        # Retry without aria2c
-                        cmd_fb = f'yt-dlp -x --audio-format mp3 {ck_arg} --concurrent-fragments 16 "{url}" -o "{name}.%(ext)s"'
-                        proc = await asyncio.create_subprocess_shell(cmd_fb, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                        await proc.communicate()
-                    if os.path.exists(f'{name}.mp3'):
-                        await prog.delete(True)
-                        print(f"File {name}.mp3 exists, attempting to send...")
-                        try:
-                            await bot.send_document(chat_id=m.chat.id, document=f'{name}.mp3', caption=f'**🎵 Title : **[{str(count).zfill(3)}] - {name1}.mp3\n\n🔗**Video link** : {url}\n\n🌟** Extracted By **: {CREDIT}')
-                            os.remove(f'{name}.mp3')
-                            count+=1
-                        except Exception as e:
-                            await m.reply_text(f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}', disable_web_page_preview=True)
-                            count+=1
-                    else:
-                        await prog.delete(True)
+                if os.path.exists(f'{name}.mp3'):
+                    await prog.delete(True)
+                    print(f"File {name}.mp3 exists, attempting to send...")
+                    try:
+                        await bot.send_document(chat_id=m.chat.id, document=f'{name}.mp3', caption=f'**🎵 Title : **[{str(count).zfill(3)}] - {name1}.mp3\n\n🔗**Video link** : {url}\n\n🌟** Extracted By **: {CREDIT}')
+                        os.remove(f'{name}.mp3')
+                        count+=1
+                    except Exception as e:
                         await m.reply_text(f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}', disable_web_page_preview=True)
                         count+=1
-                                   
-        except Exception as e:
-            await m.reply_text(f"<b>Failed Reason:</b>\n<blockquote><b>{str(e)}</b></blockquote>")
-        finally:
-    
-            await m.reply_text("<blockquote><b>All YouTube Music Download Successfully</b></blockquote>")
+                else:
+                    await prog.delete(True)
+                    await m.reply_text(f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}', disable_web_page_preview=True)
+                    count+=1
+                               
+    except Exception as e:
+        await m.reply_text(f"<b>Failed Reason:</b>\n<blockquote><b>{str(e)}</b></blockquote>")
     finally:
-        globals.finish_task(user_id)
+        globals.processing_request = False
+        await m.reply_text("<blockquote><b>YouTube Music task finished</b></blockquote>")
 
 #========================================================================================================================================================================================================
 async def y2t_handler(bot: Client, message: Message):
