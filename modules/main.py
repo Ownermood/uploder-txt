@@ -44,8 +44,11 @@ from aiohttp import ClientSession
 from subprocess import getstatusoutput
 from aiohttp import web
 import random
-from pyromod import listen
-from pyrogram import Client, filters
+from pyromod import Client
+from pyromod.types import ListenerTypes as _PyromodListenerTypes
+from pyrogram import filters
+from pyrogram.enums import ListenerTypes as _PyrogramListenerTypes
+from pyromod_compat import ensure_listener_registry
 from pyrogram.types import Message, InputMediaPhoto
 from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated
 from pyrogram.errors.exceptions.bad_request_400 import StickerEmojiInvalid
@@ -64,6 +67,9 @@ bot = Client(
     bot_token=BOT_TOKEN,
     max_concurrent_transmissions=10,
 )
+
+# Pyrofork and Pyromod expose distinct ListenerTypes enums; keep both keys mapped.
+ensure_listener_registry(bot, _PyromodListenerTypes, _PyrogramListenerTypes)
 
 # Register authentication command handlers
 from pyrogram.handlers import MessageHandler
@@ -1123,6 +1129,9 @@ async def _run_forever():
 
     if not getattr(bot, "is_connected", False):
         await bot.start()
+
+    # Some Pyrogram forks rebuild their listener registry during startup.
+    ensure_listener_registry(bot, _PyromodListenerTypes, _PyrogramListenerTypes)
 
     asyncio.create_task(_auto_cleanup())
 
