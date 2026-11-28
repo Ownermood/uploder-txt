@@ -1,0 +1,22 @@
+name: Python checks
+
+on:
+  push:
+    branches: ["fix/uploader-reliability"]
+  pull_request:
+    branches: ["fix/uploader-reliability"]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Telegram compatibility dependencies
+        run: python -m pip install --disable-pip-version-check pyrofork==2.3.69 pyromod==3.1.0
+      - name: Run listener compatibility tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile project Python files
+        run: python -m compileall -q modules app.py db.py
