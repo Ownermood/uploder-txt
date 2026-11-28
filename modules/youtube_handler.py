@@ -175,7 +175,7 @@ async def ytm_handler(bot: Client, m: Message):
     except Exception as e:
         await m.reply_text(f"<b>Failed Reason:</b>\n<blockquote><b>{str(e)}</b></blockquote>")
     finally:
-        globals.processing_request = False
+        globals.finish_task(user_id)
         await m.reply_text("<blockquote><b>YouTube Music task finished</b></blockquote>")
 
 #========================================================================================================================================================================================================
