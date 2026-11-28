@@ -36,7 +36,10 @@ from aiohttp import ClientSession
 from subprocess import getstatusoutput
 from aiohttp import web
 import random
-from pyromod import listen
+try:
+    from pyromod import listen  # noqa: F401 (pyrofork has listen built-in)
+except ImportError:
+    pass
 from pyrogram import Client, filters
 from pyrogram.types import Message, InputMediaPhoto
 from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated

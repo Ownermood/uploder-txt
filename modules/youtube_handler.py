@@ -4,7 +4,10 @@ import requests
 import subprocess
 import asyncio
 import yt_dlp
-from pyromod import listen
+try:
+    from pyromod import listen  # noqa: F401 (pyrofork has listen built-in)
+except ImportError:
+    pass
 from pyrogram import Client
 from pyrogram.types import Message
 from pyrogram.errors import FloodWait
