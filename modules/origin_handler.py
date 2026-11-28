@@ -836,7 +836,9 @@ def register_origin_handlers(bot: Client) -> None:
             return
 
         if data == "og_tool_video":
+            os.makedirs(WORK_ROOT, exist_ok=True)
             work_dir = tempfile.mkdtemp(prefix=f"origin_tool_video_{user_id}_", dir=WORK_ROOT)
+            status = None
             try:
                 url_msg = await client.ask(
                     msg.chat.id,
@@ -867,10 +869,16 @@ def register_origin_handlers(bot: Client) -> None:
             except Exception as exc:
                 await client.send_message(msg.chat.id, f"❌ Video download failed: {html.escape(str(exc))}", parse_mode=ParseMode.HTML)
             finally:
+                if status:
+                    try:
+                        await status.delete()
+                    except Exception:
+                        pass
                 shutil.rmtree(work_dir, ignore_errors=True)
             return
 
         if data == "og_tool_pdf":
+            os.makedirs(WORK_ROOT, exist_ok=True)
             work_dir = tempfile.mkdtemp(prefix=f"origin_tool_pdf_{user_id}_", dir=WORK_ROOT)
             try:
                 pdf_msg = await client.ask(
