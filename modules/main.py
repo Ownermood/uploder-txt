@@ -31,6 +31,7 @@ import auth
 from broadcast import broadcast_handler, broadusers_handler
 from text_handler import text_to_txt
 from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
+import origin_handler
 from utils import progress_bar
 from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, OWNER_ID, ADMINS, AUTH_MESSAGES, cookies_file_path
@@ -66,6 +67,9 @@ bot.add_handler(MessageHandler(auth.add_user_cmd, filters.command("add") & filte
 bot.add_handler(MessageHandler(auth.remove_user_cmd, filters.command("remove") & filters.private))
 bot.add_handler(MessageHandler(auth.list_users_cmd, filters.command("users") & filters.private))
 bot.add_handler(MessageHandler(auth.my_plan_cmd, filters.command("plan") & filters.private))
+
+# Register Origin / Graphy Extractor & Login handlers
+origin_handler.register_origin_handlers(bot)
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
@@ -127,6 +131,7 @@ async def start(bot, m: Message):
         is_admin = db.is_admin(user_id)
 
         keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔐 Origin / Graphy Login", callback_data="og_open")],
             [InlineKeyboardButton("✨ Commands", callback_data="cmd_command")],
             [InlineKeyboardButton("💎 Features", callback_data="feat_command"), InlineKeyboardButton("⚙️ Settings", callback_data="setttings")],
             [InlineKeyboardButton("💳 Plans", callback_data="upgrade_command")],
@@ -171,6 +176,7 @@ async def back_to_main_menu(client, callback_query):
     first_name = callback_query.from_user.first_name
     caption = f"✨ **Welcome [{first_name}](tg://user?id={user_id}) in My uploader bot**"
     keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔐 Origin / Graphy Login", callback_data="og_open")],
             [InlineKeyboardButton("✨ Commands", callback_data="cmd_command")],
             [InlineKeyboardButton("💎 Features", callback_data="feat_command"), InlineKeyboardButton("⚙️ Settings", callback_data="setttings")],
             [InlineKeyboardButton("💳 Plans", callback_data="upgrade_command")],
@@ -215,8 +221,10 @@ async def help_button(client, callback_query):
         f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n" 
         f"📌 𝗠𝗮𝗶𝗻 𝗙𝗲𝗮𝘁𝘂𝗿𝗲𝘀:\n\n"  
         f"➥ /start – Bot Status Check\n"
+        f"➥ /origin – Origin / Graphy Batch Manager\n"
+        f"➥ /ologin – Login to Origin / Graphy Account\n"
         f"➥ /y2t – YouTube → .txt Converter\n"  
-        f"➥ /ytm – YouTube → .mp3 downloader\n"  
+        f"➥ /ytm – YouTube → .mp3 downloader\n"
         f"➥ /t2t – Text → .txt Generator\n"
         f"➥ /t2h – .txt → .html Converter\n" 
         f"➥ /stop – Cancel Running Task\n"
@@ -1072,7 +1080,7 @@ async def clean_command(client: Client, m: Message):
                 os.remove(f); cleaned += 1
             except Exception:
                 pass
-    for folder in _glob.glob("downloads") + _glob.glob("temp_zip_*"):
+    for folder in _glob.glob("downloads") + _glob.glob("origin_tmp") + _glob.glob("temp_zip_*"):
         try:
             _shutil.rmtree(folder, ignore_errors=True); cleaned += 1
         except Exception:
@@ -1085,6 +1093,9 @@ def reset_and_set_commands():
     requests.post(url, json={"commands": []})
     commands = [
         {"command": "start",       "description": "✅ Check Alive the Bot"},
+        {"command": "origin",      "description": "🎓 Origin / Graphy Batch Manager"},
+        {"command": "ologin",      "description": "🔐 Login to Origin / Graphy"},
+        {"command": "odebug",      "description": "🔍 Origin API Diagnostics"},
         {"command": "stop",        "description": "🚫 Stop the ongoing process"},
         {"command": "id",          "description": "🆔 Get Your ID"},
         {"command": "info",        "description": "ℹ️ Check Your Information"},

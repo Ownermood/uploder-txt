@@ -7,6 +7,8 @@ youtube_cookies.txt
 
 # ── Runtime / temp files ──────────────────────────────────────────────────────
 downloads/
+origin_tmp/
+origin_sessions.db*
 temp_zip_*/
 *.mp4
 *.mkv
