@@ -952,14 +952,10 @@ async def cancel_handler(client: Client, m: Message):
         )
         return
     else:
-        if globals.processing_request:
-            globals.cancel_requested = True
-            await m.delete()
-            cancel_message = await m.reply_text("**🚦 Process cancel request received. Stopping after current process...**")
-            await asyncio.sleep(30)  # 30 second wait
-            await cancel_message.delete()
+        if globals.request_cancel(m.from_user.id):
+            await m.reply_text("**🚦 Cancellation requested. The current YouTube item will finish before the task stops.**")
         else:
-            await m.reply_text("**⚡ No active process to cancel.**")
+            await m.reply_text("**⚡ You have no active process to cancel.**")
             
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_message(filters.command("broadcast") & filters.private)
@@ -1066,7 +1062,7 @@ async def status_command(client: Client, m: Message):
         f"💾 **Disk** : `{disk.percent:.1f}%` free `{disk.free // 1024**3} GB`\n"
         f"📂 **Temp** : `{dl_size // 1024**2} MB` in downloads/\n"
         f"⏱️ **Uptime** : `{h}h {mn}m`\n"
-        f"🔄 **Processing** : `{'Yes 🔴' if globals.processing_request else 'No 🟢'}`\n"
+        f"🔄 **Processing** : `{'Yes 🔴' if globals.is_processing() else 'No 🟢'}`\n"
     )
     await m.reply_text(text)
 
