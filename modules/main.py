@@ -3,6 +3,9 @@ import re
 import sys
 import time
 import asyncio
+
+# IMPORTANT: Pyromod must initialize before any project module imports Pyrogram.
+from pyromod import Client
 # Python 3.12+/3.14 compatibility for Pyrogram/pyromod sync-to-async wrappers
 try:
     asyncio.get_event_loop()
@@ -44,7 +47,6 @@ from aiohttp import ClientSession
 from subprocess import getstatusoutput
 from aiohttp import web
 import random
-from pyromod import Client
 from pyromod.types import ListenerTypes as _PyromodListenerTypes
 from pyrogram import filters
 from pyrogram.enums import ListenerTypes as _PyrogramListenerTypes
