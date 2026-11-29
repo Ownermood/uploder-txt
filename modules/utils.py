@@ -224,10 +224,11 @@ def diagnose_failure(err, url: str = "", origin: bool = False) -> str:
         if any(k in text for k in keys):
             break
     else:
+        keys = ()
         reason = "🤔 Reason saaf nahi pata chala."
         fix = "Link browser me khol ke check karo chalta hai ya nahi; chalta ho to dobara try karo, warna naya TXT extract karo."
     if origin:
-        code = next((c for c in _ORIGIN_FIX if c in reason), None)
+        code = next((c for c in _ORIGIN_FIX if c.lower() in keys), None)
         if code:
             fix = _ORIGIN_FIX[code]
         else:
