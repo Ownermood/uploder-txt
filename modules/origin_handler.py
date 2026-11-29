@@ -682,8 +682,10 @@ async def _run_origin_engine(
                     failed_items.append((sec_name, lec))
                     fail_reasons.append((title, str(exc)))
                 try:
-                    icon = "⚠️" if type(exc).__name__ == "UnsupportedStreamError" else "❌"
-                    await status_msg.edit_text(f"{icon} {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
+                    if type(exc).__name__ == "UnsupportedStreamError":
+                        await status_msg.edit_text(f"⚠️ {title}\n{exc}")
+                    else:
+                        await status_msg.edit_text(f"❌ {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
                 except Exception:
                     pass
             finally:
@@ -922,6 +924,9 @@ async def run_all_batches(bot: Client, user_id: int, control_chat_id: int, uploa
     if all_reasons:
         rep.append("\n<b>Fail kyu hue:</b>")
         for t, e in all_reasons[:10]:
+            if "encryption format bot support nahi" in e:
+                rep.append(f"\n⚠️ <b>{html.escape(t[:60])}</b>\n{html.escape(e)}")
+                continue
             d = diagnose_failure(e, origin=True)
             why = d.split("</b>", 1)[-1].split("\n")[0].strip()
             fix = d.rsplit("</b>", 1)[-1].strip()
