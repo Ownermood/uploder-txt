@@ -136,9 +136,7 @@ _FAIL_RULES = [
      "❌ Video KEY — yahi problem hai\n\n"
      "👉 Portal ne is lecture ki key 'lock' (wrapped) format me di hai (64 bytes). "
      "Normal key 16 bytes ki hoti hai. Bot ye locked key nahi khol pata, isliye video decrypt nahi hua.",
-     "\n1️⃣ Ye lecture Graphy / Origin app me offline download karke dekho.\n"
-     "2️⃣ 1–2 din baad 🔄 Retry karo — kabhi portal normal key deta hai, tab download ho jayega.\n"
-     "3️⃣ Baaki lectures pe koi asar nahi — woh normal upload hote rahenge."),
+     ""),
     (("cancelled by user",), "⏹ Tumne khud cancel kiya.", "Dobara start karna ho to phir se select karo."),
     # ── Video ID / lecture ──
     (("contenthashid", "invalid lecture reference", "video id", "videoid", "invalid id", "no video found"),
@@ -231,7 +229,8 @@ def diagnose_failure(err, url: str = "", origin: bool = False) -> str:
         code = next((c for c in _ORIGIN_FIX if c.lower() in keys), None)
         if code:
             fix = _ORIGIN_FIX[code]
-        else:
+        elif fix:
             fix = fix.replace("naya TXT extract karo", "🔄 Retry Failed Tasks dabao ya dobara Login karo").replace(
                 "Naya TXT extract karo", "🔄 Retry Failed Tasks dabao ya dobara Login karo")
-    return f"\n\n<b>📌 Kyu fail hua:</b> {reason}\n<b>✅ Kya karein:</b> {fix}"
+    out = f"\n\n<b>📌 Kyu fail hua:</b> {reason}"
+    return out + (f"\n<b>✅ Kya karein:</b> {fix}" if fix else "")
