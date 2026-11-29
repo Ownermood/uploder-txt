@@ -131,6 +131,33 @@ async def progress_bar(current, total, reply, start):
 
 # ───────── Download failure diagnosis (reason + fix in simple Hinglish) ─────────
 _FAIL_RULES = [
+    (("cancelled by user",), "⏹ Tumne khud cancel kiya.", "Dobara start karna ho to phir se select karo."),
+    # ── Video ID / lecture ──
+    (("contenthashid", "invalid lecture reference", "video id", "videoid", "invalid id", "no video found"),
+     "🆔 Video ID nahi mili ya galat hai.", "Link adhoora/badla hua hai — TXT ka original link use karo ya naya TXT extract karo."),
+    (("stream source unavailable", "upcoming live", "processing"),
+     "📡 Lecture abhi ready nahi (live class aane wali hai ya video process ho rahi hai).", "Kuch ghante baad dobara try karo."),
+    # ── Key / DRM ──
+    (("decryption keys missing", "keys missing", "no key", "invalid key", "wrong key", "key not found", "bad key"),
+     "🗝 Video ki decryption KEY nahi mili ya galat hai.", "Sahi key wala link do (url*key) ya naya TXT extract karo jisme key ho."),
+    (("mpd url missing", "mpd"), "📄 Video ki MPD (stream file) nahi mili.", "Link expire/galat hai — naya TXT extract karo."),
+    (("uses drm protection", "cannot be downloaded"), "🔐 Ye lecture DRM-protected hai, bina key ke download nahi ho sakta.",
+     "Ise skip karo, ya key wala link milne par try karo."),
+    # ── Token ──
+    (("golden eagle", "no url in response", "failed to sign", "api failure"), "🔏 Token se link sign nahi ho paya.",
+     "Token expire ho sakta hai — TXT bhejte waqt 'Enter Working Token' step par naya token do, thodi der baad try karo."),
+    (("token",), "🎫 Token ki problem hai (missing/galat/expire).", "TXT bhejte waqt 'Enter Working Token' step par naya PW/CP/CW token do, phir dobara try karo."),
+    # ── Merge ──
+    (("merged video file not found", "merge failed", "merge", "concat", "muxing"),
+     "🧩 Video aur audio jodne (merge) me problem hui.", "Dobara try karo; baar baar ho to key galat ho sakti hai ya storage full hai — check karo."),
+    # ── Login / account ──
+    (("authentication failed", "invalid email or password", "email and password are required"),
+     "🙅 Login fail — email ya password galat hai.", "Sahi email/password se dobara Login karo."),
+    (("no course available", "apkid not found", "no course selected", "please select a batch"),
+     "📚 Account me course nahi mila / batch select nahi hua.", "Sahi account se login karo aur pehle batch select karo."),
+    # ── PDF ──
+    (("pdf download url unavailable", "pdf file is empty"), "📄 PDF available nahi hai ya khali hai.",
+     "Portal par check karo PDF upload hui hai ya nahi; baad me try karo."),
     (("invalid credential", "wrong password", "incorrect password", "invalid password", "invalid email", "user not found"),
      "🙅 Email ya password galat hai.", "Sahi email/password se dobara Login karo (spelling, capital letters check karo)."),
     (("session expired", "token expired", "jwt", "logged out", "login again", "not logged in"),
@@ -140,7 +167,7 @@ _FAIL_RULES = [
     (("403", "forbidden"), "🔒 Link ka access mana hai (403). Token/signature expire ho gaya.",
      "Naya TXT extract karo ya sahi token daalo, phir dobara try karo."),
     (("401", "unauthorized"), "🔑 Login/Token galat ya expire hai (401).",
-     "/token se naya token set karo ya app me dobara login karke extract karo."),
+     "TXT bhejte waqt 'Enter Working Token' step par naya token do ya app me dobara login karke extract karo."),
     (("404", "not found"), "❓ Video server par nahi mili (404). Link galat/delete ho gaya.",
      "TXT me link check karo; naya batch extract karo."),
     (("410", "expired", "signature"), "⌛ Link expire ho chuka hai.",
@@ -170,8 +197,6 @@ _FAIL_RULES = [
      "Ye video download nahi ho sakti — skip karo."),
     (("ffmpeg",), "⚙️ FFmpeg video jodne/convert karne me fail hua.",
      "Dobara try karo; server par ffmpeg install hona chahiye."),
-    (("api failure", "golden eagle", "contenthashid", "no url in response", "sign"), "🔏 Classplus/API link sign nahi ho paya.",
-     "Token check/update karo (/token) aur thodi der baad dobara try karo."),
 ]
 
 
@@ -180,6 +205,7 @@ _ORIGIN_FIX = {
     "403": "Dobara Login karo; phir bhi aaye to ye lecture tumhare account me locked hai.",
     "404": "Lecture portal se hat gaya ho sakta hai — batch refresh (🔄) karke dobara try karo.",
     "410": "Link expire hua — 🔄 Retry Failed Tasks dabao, bot naya link le lega.",
+    "Token": "Origin se Logout karke dobara Login karo (naya token apne aap mil jayega).",
 }
 
 
