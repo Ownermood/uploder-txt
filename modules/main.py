@@ -38,7 +38,7 @@ from text_handler import text_to_txt
 from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
 import origin_handler
 from utils import progress_bar
-from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
+from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip, START_PIC
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, OWNER_ID, ADMINS, AUTH_MESSAGES, cookies_file_path
 from aiohttp import ClientSession
 from subprocess import getstatusoutput
@@ -77,7 +77,7 @@ origin_handler.register_origin_handlers(bot)
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
-BANNER = "https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg"
+BANNER = START_PIC
 LINE = "━━━━━━━━━━━━━━━━━━━━"
 
 def main_keyboard():
@@ -275,7 +275,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -292,7 +292,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -310,7 +310,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -403,7 +403,7 @@ async def pdf_thumbnail_button(client, callback_query):
   caption = ("<b>⋅ This Feature is Not Working Yet ⋅</b>")
   await callback_query.message.edit_media(
     InputMediaPhoto(
-        media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+        media=BANNER,
         caption=caption
     ),
     reply_markup=keyboard
@@ -534,7 +534,7 @@ async def pdf_watermark_button(client, callback_query):
   caption = ("<b>⋅ This Feature is Not Working Yet ⋅</b>")
   await callback_query.message.edit_media(
     InputMediaPhoto(
-        media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+        media=BANNER,
         caption=caption
     ),
     reply_markup=keyboard
@@ -671,7 +671,7 @@ async def feature_button(client, callback_query):
   ])
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -683,7 +683,7 @@ async def pin_button(client, callback_query):
   caption = f"**Auto Pin 📌 Batch Name :**\n\nAutomatically Pins the Batch Name in Channel or Group, If Starting from the First Link."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -695,7 +695,7 @@ async def watermark_button(client, callback_query):
   caption = f"**Custom Watermark :**\n\nSet Your Own Custom Watermark on Videos for Added Personalization."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -707,7 +707,7 @@ async def restart_button(client, callback_query):
   caption = f"**🔄 Reset Command:**\n\nIf You Want to Reset or Restart Your Bot, Simply Use Command /reset."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -719,7 +719,7 @@ async def pin_button(client, callback_query):
   caption = f"**🖨️ Bot Working Logs:**\n\n◆/logs - Bot Send Working Logs in .txt File."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -731,7 +731,7 @@ async def custom_button(client, callback_query):
   caption = f"**🖋️ Custom File Name:**\n\nSupport for Custom Name before the File Extension.\nAdd name ..when txt is uploading"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -743,7 +743,7 @@ async def titlle_button(client, callback_query):
   caption = f"**Custom Title Feature :**\nAdd and customize titles at the starting\n**NOTE 📍 :** The Titile must enclosed within (Title), Best For appx's .txt file."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -755,7 +755,7 @@ async def pin_button(client, callback_query):
   caption = f"**📢 Broadcasting Support:**\n\n◆/broadcast - 📢 Broadcast to All Users.\n◆/broadusers - 👁️ To See All Broadcasting User"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -767,7 +767,7 @@ async def editor_button(client, callback_query):
   caption = f"**🤖 Available Commands 🗓️**\n◆/t2t for text to .txt file\n"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -779,7 +779,7 @@ async def y2t_button(client, callback_query):
   caption = f"**YouTube Commands:**\n\n◆/y2t - 🔪 YouTube Playlist → .txt Converter\n◆/ytm - 🎶 YouTube → .mp3 downloader\n\n<blockquote><b>◆YouTube → .mp3 downloader\n01. Send YouTube Playlist.txt file\n02. Send single or multiple YouTube links set\neg.\n`https://www.youtube.com/watch?v=xxxxxx\nhttps://www.youtube.com/watch?v=yyyyyy`</b></blockquote>"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -792,7 +792,7 @@ async def y2t_button(client, callback_query):
   caption = f"**HTML Commands:**\n\n◆/t2h - 🌐 .txt → .html Converter"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard

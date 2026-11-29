@@ -51,10 +51,11 @@ api_url = "http://master-api-v3.vercel.app/"
 api_token = environ.get("API_TOKEN", "")
 token_cp = environ.get("TOKEN_CP", "")
 adda_token = environ.get("ADDA_TOKEN", "")
-photologo = 'https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg' #https://envs.sh/GV0.jpg
-photoyt = 'https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg' #https://envs.sh/GVi.jpg
-photocp = 'https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg'
-photozip = 'https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg'
+START_PIC = environ.get("START_PIC", "https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg").strip() or "https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg"
+photologo = START_PIC #https://envs.sh/GV0.jpg
+photoyt = START_PIC #https://envs.sh/GVi.jpg
+photocp = START_PIC
+photozip = START_PIC
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.
 
 # Message Templates for Authentication
