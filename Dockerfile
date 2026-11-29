@@ -1,5 +1,5 @@
 # ── Golden Eagle Bot v2 ── Production Build ────────────────────────────────────
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 # Env — no .pyc files, unbuffered stdout for live logs
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -40,7 +40,7 @@ RUN wget -q https://github.com/axiomatic-systems/Bento4/archive/v1.6.0-639.zip \
 COPY sainibots.txt .
 RUN pip install --upgrade pip \
     && pip install -r sainibots.txt \
-    && pip install -U yt-dlp psutil
+    && pip install -U "yt-dlp[default]" psutil
 
 # ── App files ────────────────────────────────────────────────────────────────────
 COPY . .

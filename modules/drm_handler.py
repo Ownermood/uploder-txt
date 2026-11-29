@@ -36,7 +36,7 @@ from aiohttp import ClientSession
 from subprocess import getstatusoutput
 from aiohttp import web
 import random
-from pyromod import listen
+import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client, filters
 from pyrogram.types import Message, InputMediaPhoto
 from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated

@@ -1,8 +1,7 @@
 # ── Golden Eagle Bot v2 — Python Requirements ────────────────────────────────
 
 # Telegram
-pyrogram==2.0.106
-pyromod>=2.0.0
+pyrofork==2.3.69          # maintained Pyrogram fork (built-in listen/ask)
 TgCrypto>=1.2.5
 
 # Database
@@ -26,7 +25,7 @@ urllib3>=2.0.7
 PySocks>=1.7.1
 
 # Downloading
-yt-dlp>=2025.1.1
+yt-dlp>=2026.11.23
 pyaes>=1.6.1
 
 # Media / Processing
