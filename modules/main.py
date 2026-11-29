@@ -1124,10 +1124,14 @@ async def _run_forever():
     try:
         await idle()
     finally:
+        print("🛑 Stopping bot...", flush=True)
         try:
-            await bot.stop()
+            # stop() can hang on running downloads/background tasks — cap it
+            await asyncio.wait_for(bot.stop(), timeout=5)
         except Exception:
             pass
+        print("👋 Bot stopped.", flush=True)
+        os._exit(0)
 
 
 if __name__ == "__main__":
@@ -1151,4 +1155,9 @@ if __name__ == "__main__":
 
     reset_and_set_commands()
     notify_owner()
-    bot.run(_run_forever())
+    try:
+        bot.run(_run_forever())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        os._exit(0)
