@@ -885,6 +885,8 @@ GUIDE_TEXT = (
     "<b>🎫 Token</b> → Apne khud ke account se app/website me login karke milta hai. TXT bhejne ke baad bot "
     "'Enter Working Token' puchega, tab do. Nahi hai to /d bhejo.\n"
     "<b>🟣 Origin</b> → /origin bhejo, apna email-password do. Token bot khud le leta hai.\n"
+    "<b>🚀 Saare batches A-Z</b> → /origin → '🚀 Saare Batches A-Z' button (sirf naye upload honge).\n"
+    "<b>🤖 Auto mode</b> → <code>/oauto on 3</code> = har 3 ghante naye lecture khud upload + Owner ko report. Band: /oauto off\n"
     "<b>🍪 YouTube cookies</b> → /getcookies se dekho, /cookies se nayi upload karo.\n"
     "<b>🆔 Chat/Group ID</b> → Group me /id bhejo.\n"
     "<b>📊 Status</b> → /status, logs → /logs, rokna → /stop.\n\n"
@@ -1178,6 +1180,10 @@ async def _run_forever():
         await bot.start()
 
     asyncio.create_task(_auto_cleanup())
+    try:
+        origin_handler.start_origin_auto(bot)
+    except Exception as _e:
+        print(f"⚠️ Origin auto-mode resume failed: {_e}", flush=True)
 
     # Confirm pyrogram is actually connected by querying Telegram via MTProto
     try:

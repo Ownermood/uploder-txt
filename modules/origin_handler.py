@@ -324,6 +324,7 @@ def _batches_kb(batches: list[dict[str, Any]], active_cid: str = "", page: int =
             nav.append(InlineKeyboardButton("View More »", callback_data=f"og_bpage:{page + 1}"))
         if nav:
             rows.append(nav)
+    rows.append([InlineKeyboardButton("🚀 Saare Batches A-Z (sirf naye)", callback_data="og_all_batches")])
     rows.append([
         InlineKeyboardButton("🔄 Refresh Batches", callback_data="og_refresh_batches"),
         InlineKeyboardButton("👤 Accounts / Login", callback_data="og_accounts"),
@@ -545,7 +546,7 @@ async def _run_origin_engine(
 ) -> None:
     total = len(items)
     if total == 0:
-        return
+        return {"total": 0, "completed": 0, "failed": 0, "reasons": []}
     prefs = store.get_prefs(user_id)
     req_q = prefs["video_quality"]
     cancel_ev = threading.Event()
@@ -574,6 +575,7 @@ async def _run_origin_engine(
 
     stats = {"completed": 0, "failed": 0}
     failed_items: list[tuple[str, dict[str, Any]]] = []
+    fail_reasons: list[tuple[str, str]] = []
     stat_lock = asyncio.Lock()
 
     async def _process_one(idx: int, sec_name: str, lec: dict[str, Any]) -> None:
@@ -638,6 +640,7 @@ async def _run_origin_engine(
                         )
 
                 store.add_history(user_id, final_title, sec_name, batch_name, media.get("quality") or q_lbl, "Completed")
+                mark_seen(user_id, [_item_key(lec, client.course_id)])
                 async with stat_lock:
                     stats["completed"] += 1
                 try:
@@ -655,6 +658,7 @@ async def _run_origin_engine(
                 async with stat_lock:
                     stats["failed"] += 1
                     failed_items.append((sec_name, lec))
+                    fail_reasons.append((title, str(exc)))
                 try:
                     await status_msg.edit_text(f"❌ {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
                 except Exception:
@@ -711,6 +715,7 @@ async def _run_origin_engine(
                     await bot.send_message(tgt, idx_html[pos : pos + 3900], parse_mode=ParseMode.HTML, disable_web_page_preview=True)
                 except Exception:
                     pass
+    return {"total": total, "completed": stats["completed"], "failed": stats["failed"], "reasons": fail_reasons}
 
 
 async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain: bool = False) -> None:
@@ -770,6 +775,168 @@ async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain:
         )
 
 
+# ───────────────────────── Auto / All-batches engine ─────────────────────────
+_auto_tasks: dict[int, asyncio.Task] = {}
+_scan_lock: dict[int, asyncio.Lock] = {}
+
+with store._lock:
+    store._conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS origin_seen (
+            user_id INTEGER NOT NULL, item_key TEXT NOT NULL, PRIMARY KEY (user_id, item_key)
+        );
+        CREATE TABLE IF NOT EXISTS origin_auto (
+            user_id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL DEFAULT 0,
+            hours REAL NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 0, last_run INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    store._conn.commit()
+
+
+def _item_key(lec: dict[str, Any], course_id: str = "") -> str:
+    return f"{lec.get('course_id') or course_id or ''}:{lec.get('id')}"
+
+
+def mark_seen(user_id: int, keys: list[str]) -> None:
+    with store._lock:
+        store._conn.executemany("INSERT OR IGNORE INTO origin_seen (user_id, item_key) VALUES (?, ?)", [(user_id, k) for k in keys])
+        store._conn.commit()
+
+
+def seen_keys(user_id: int) -> set[str]:
+    with store._lock:
+        return {r[0] for r in store._conn.execute("SELECT item_key FROM origin_seen WHERE user_id = ?", (user_id,))}
+
+
+def auto_get(user_id: int) -> Optional[dict[str, Any]]:
+    with store._lock:
+        r = store._conn.execute("SELECT * FROM origin_auto WHERE user_id = ?", (user_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def auto_set(user_id: int, **kw: Any) -> None:
+    cur = auto_get(user_id) or {"user_id": user_id, "chat_id": 0, "hours": 3, "enabled": 0, "last_run": 0}
+    cur.update({k: v for k, v in kw.items() if v is not None})
+    with store._lock:
+        store._conn.execute(
+            "INSERT OR REPLACE INTO origin_auto (user_id, chat_id, hours, enabled, last_run) VALUES (?, ?, ?, ?, ?)",
+            (user_id, int(cur["chat_id"]), float(cur["hours"]), int(bool(cur["enabled"])), int(cur["last_run"])),
+        )
+        store._conn.commit()
+
+
+async def _scan_all(user_id: int) -> list[tuple[str, list[tuple[str, dict[str, Any]]]]]:
+    """Return [(batch_name, [(section, item), ...]), ...] for every enrolled batch (portal order)."""
+    client = await _get_client(user_id, force_refresh=True)
+    if not client:
+        raise RuntimeError("Active session expired. Please login again.")
+    lock = _scan_lock.setdefault(user_id, asyncio.Lock())
+    async with lock:
+        batches = await asyncio.to_thread(client.discover_batches)
+        if not batches:
+            raise RuntimeError("No course available for this account.")
+        original = client.course_id
+        out = []
+        try:
+            for b in batches:
+                client.course_id = b["id"]
+                cat = await asyncio.to_thread(client.scan_catalog)
+                bname = cat.get("batch_name") or b.get("title") or "Batch"
+                items = []
+                for sname, vs in (cat.get("sections") or {}).items():
+                    for v in vs:
+                        v.setdefault("course_id", b["id"])
+                        items.append((f"{bname[:40]} • {sname}"[:120], v))
+                out.append((bname, items))
+        finally:
+            client.course_id = original
+        return out
+
+
+async def _baseline(user_id: int) -> int:
+    data = await _scan_all(user_id)
+    keys = [_item_key(v) for _, items in data for _, v in items]
+    mark_seen(user_id, keys)
+    return len(keys)
+
+
+async def _report_owner(bot: Client, user_id: int, text: str) -> None:
+    for tgt in {OWNER, user_id}:
+        try:
+            for pos in range(0, len(text), 3900):
+                await bot.send_message(tgt, text[pos:pos + 3900], parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+        except Exception:
+            pass
+
+
+async def run_all_batches(bot: Client, user_id: int, control_chat_id: int, upload_chat_id: int,
+                          only_new: bool = True, label: str = "Saare Batches") -> None:
+    started = time.time()
+    try:
+        data = await _scan_all(user_id)
+    except Exception as exc:
+        await _report_owner(bot, user_id, f"❌ <b>{label}: portal scan fail</b>\n{html.escape(str(exc))[:400]}" + diagnose_failure(exc, origin=True))
+        return
+    seen = seen_keys(user_id) if only_new else set()
+    lines, tot_up, tot_fail, all_reasons = [], 0, 0, []
+    for bname, items in data:
+        todo = [(s, v) for s, v in items if _item_key(v) not in seen]
+        if not todo:
+            lines.append(f"✅ {html.escape(bname)}: kuch naya nahi")
+            continue
+        res = await _run_origin_engine(bot, user_id, control_chat_id, upload_chat_id, todo, bname) or {}
+        if user_id in _cancel_events and _cancel_events[user_id].is_set():
+            lines.append("🛑 User ne Stop kiya.")
+            break
+        tot_up += res.get("completed", 0)
+        tot_fail += res.get("failed", 0)
+        all_reasons += res.get("reasons", [])
+        lines.append(f"📚 {html.escape(bname)}: {len(todo)} naye → ✅ {res.get('completed', 0)} | ❌ {res.get('failed', 0)}")
+    mins = (time.time() - started) / 60
+    rep = [f"📊 <b>{label} — Report</b>", DIV, *lines, DIV,
+           f"✅ Uploaded: {tot_up} | ❌ Failed: {tot_fail} | ⏱ {mins:.0f} min"]
+    if all_reasons:
+        rep.append("\n<b>Fail kyu hue:</b>")
+        for t, e in all_reasons[:15]:
+            why = diagnose_failure(e, origin=True).split("</b>", 1)[-1].split("\n")[0].strip()
+            rep.append(f"• {html.escape(t[:50])} → {why}")
+        if len(all_reasons) > 15:
+            rep.append(f"…aur {len(all_reasons) - 15}. 🔄 Retry Failed Tasks dabao.")
+    await _report_owner(bot, user_id, "\n".join(rep))
+
+
+async def _auto_loop(bot: Client, user_id: int) -> None:
+    while True:
+        a = auto_get(user_id)
+        if not a or not a["enabled"]:
+            return
+        wait = a["last_run"] + a["hours"] * 3600 - time.time()
+        if wait > 0:
+            await asyncio.sleep(min(wait, 600))
+            continue
+        auto_set(user_id, last_run=int(time.time()))
+        try:
+            await run_all_batches(bot, user_id, user_id, int(a["chat_id"]) or user_id, only_new=True, label="🤖 Auto Check")
+        except Exception as exc:
+            await _report_owner(bot, user_id, f"⚠️ Auto check error: {html.escape(str(exc))[:300]}")
+
+
+def _start_auto(bot: Client, user_id: int) -> None:
+    t = _auto_tasks.get(user_id)
+    if t and not t.done():
+        return
+    _auto_tasks[user_id] = asyncio.create_task(_auto_loop(bot, user_id))
+
+
+def start_origin_auto(bot: Client) -> None:
+    """Call after bot.start(): resumes every saved auto-mode user."""
+    with store._lock:
+        uids = [r[0] for r in store._conn.execute("SELECT user_id FROM origin_auto WHERE enabled = 1")]
+    for uid in uids:
+        _start_auto(bot, uid)
+
+
 def register_origin_handlers(bot: Client) -> None:
     """Attach all Origin Coaching / Graphy commands & callbacks to the Pyrogram bot."""
 
@@ -784,6 +951,59 @@ def register_origin_handlers(bot: Client) -> None:
             await m.reply_text(
                 f"Welcome to Origin / Graphy Extractor\n{DIV}\nLogin to your enrolled account to extract batches, lectures & PDFs.\n{DIV}",
                 reply_markup=_welcome_kb(),
+            )
+
+    async def cmd_oauto(client: Client, m: Message) -> None:
+        me = await client.get_me()
+        uid = m.from_user.id
+        if not _is_auth(uid, me.username or ""):
+            return
+        args = (m.text or "").split()[1:]
+        sub = (args[0].lower() if args else "status")
+        if sub == "off":
+            auto_set(uid, enabled=False)
+            t = _auto_tasks.pop(uid, None)
+            if t:
+                t.cancel()
+            await m.reply_text("🛑 Auto mode OFF.")
+            return
+        if sub == "on":
+            if not store.get_active_account(uid):
+                await m.reply_text("Pehle /origin se login karo.")
+                return
+            hours = 3.0
+            if len(args) > 1:
+                try:
+                    hours = max(0.5, float(args[1]))
+                except ValueError:
+                    pass
+            upload_all = len(args) > 2 and args[2].lower() == "all"
+            gc = int(store.get_prefs(uid).get("target_chat_id") or 0)
+            target = gc if gc < 0 else m.chat.id
+            auto_set(uid, enabled=True, chat_id=target, hours=hours)
+            if not upload_all:
+                w = await m.reply_text("⏳ Portal scan kar raha hoon (purane lectures 'seen' mark honge, sirf NAYE upload honge)...")
+                try:
+                    n = await _baseline(uid)
+                    await w.edit_text(f"✅ {n} purane items mark ho gaye.")
+                except Exception as exc:
+                    await w.edit_text(f"⚠️ Baseline fail: {exc}")
+            _start_auto(client, uid)
+            await m.reply_text(
+                f"🤖 Auto mode ON\n{DIV}\n⏰ Har {hours:g} ghante portal check\n📤 Upload: {target}\n"
+                f"📊 Report: Owner ko\n{DIV}\nBand karne ke liye: /oauto off"
+            )
+            return
+        a = auto_get(uid)
+        if a and a["enabled"]:
+            last = time.strftime("%d %b %H:%M", time.localtime(a["last_run"])) if a["last_run"] else "abhi nahi"
+            await m.reply_text(f"🤖 Auto: ON | Har {a['hours']:g} ghante | Upload: {a['chat_id']} | Last check: {last}")
+        else:
+            await m.reply_text(
+                "🤖 Auto: OFF\n\n<b>Use:</b>\n<code>/oauto on 3</code> → har 3 ghante naye lecture upload\n"
+                "<code>/oauto on 3 all</code> → purane bhi sab upload + aage naye\n<code>/oauto off</code> → band\n\n"
+                "Upload Origin Settings wale saved GC me hoga (nahi hai to isi chat me).",
+                parse_mode=ParseMode.HTML,
             )
 
     async def cmd_odebug(client: Client, m: Message) -> None:
@@ -922,6 +1142,14 @@ def register_origin_handlers(bot: Client) -> None:
                     document=tp,
                     caption=f"📄 {bname}\n📚 Sections: {len(sec_map)}\n🎬 Lectures: {el} | 📄 PDFs: {ep}\n📦 Total Links: {len(lines)}",
                 )
+            return
+
+        if data == "og_all_batches":
+            prefs = store.get_prefs(user_id)
+            gc = int(prefs.get("target_chat_id") or 0)
+            target = gc if gc < 0 else msg.chat.id
+            await _safe_edit(msg, f"🚀 Saare batches A-Z shuru...\nUpload: {target}\n(Jo pehle upload ho chuka woh skip hoga)")
+            asyncio.create_task(run_all_batches(client, user_id, msg.chat.id, target, only_new=True, label="Saare Batches A-Z"))
             return
 
         if data == "og_confirm_full":
@@ -1181,4 +1409,5 @@ def register_origin_handlers(bot: Client) -> None:
 
     bot.add_handler(MessageHandler(cmd_origin, filters.command(["origin", "ologin"])))
     bot.add_handler(MessageHandler(cmd_odebug, filters.command("odebug")))
+    bot.add_handler(MessageHandler(cmd_oauto, filters.command("oauto")))
     bot.add_handler(CallbackQueryHandler(on_origin_callback, filters.regex(r"^og_")))
