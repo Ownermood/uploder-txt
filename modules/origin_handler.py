@@ -268,21 +268,29 @@ async def _get_client(user_id: int, force_refresh: bool = False) -> Optional[Ori
     return client
 
 
+def _clean_by(raw: Any) -> str:
+    """Single short line for 'Extracted By'; falls back to CREDIT if junk was saved."""
+    default_by = (CREDIT or "CLAT OWNER").strip() or "CLAT OWNER"
+    val = str(raw or "").strip().splitlines()[0].strip() if str(raw or "").strip() else ""
+    val = val.strip("➥🌷 ").strip()
+    if not val or len(val) > 40 or re.search(r"(?i)index:|title:|batch:|extracted by", val):
+        return default_by
+    return val
+
+
 def _format_caption(index: int, title: str, topic: str, batch_name: str, prefs: dict[str, Any]) -> str:
     seq = f"{max(1, int(index)):03d}"
     clean_title = html.escape((title or "Untitled Lecture").strip())
     clean_topic = html.escape((topic or clean_title).strip())
     clean_batch = html.escape((batch_name or "Course Batch").strip())
-    clean_by = html.escape((prefs.get("extracted_by") or "CLAT OWNER").strip())
-    clean_url = html.escape((prefs.get("footer_url") or "https://t.me/CLAT_OWNER").strip(), quote=True)
-    clean_label = html.escape((prefs.get("footer_label") or f"➥ 🌷 {clean_by} 🌷").strip())
+    clean_by = html.escape(_clean_by(prefs.get("extracted_by")))
+    clean_url = html.escape((prefs.get("footer_url") or CREDIT_LINK or "https://t.me/CLAT_OWNER").strip(), quote=True)
     return (
         f"<b>Index:</b> {seq}\n\n"
         f"<b>Title:</b> {clean_title}\n\n"
         f"<b>Topic:</b> {clean_topic}\n\n"
         f"<b>Batch:</b> {clean_batch}\n\n"
-        f"<b>Extracted By:</b> {clean_by}\n\n"
-        f'<a href="{clean_url}">{clean_label}</a>'
+        f'<b>Extracted By:</b> <a href="{clean_url}">➥ 🌷 {clean_by} 🌷</a>'
     )
 
 
@@ -1152,11 +1160,11 @@ def register_origin_handlers(bot: Client) -> None:
             p = store.get_prefs(user_id)
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton(f"🎬 Video Quality: {p['video_quality']}", callback_data="og_qual_menu")],
-                [InlineKeyboardButton(f"✍️ Extracted By: {p['extracted_by'][:20]}", callback_data="og_set_by")],
+                [InlineKeyboardButton(f"✍️ Extracted By: {_clean_by(p['extracted_by'])[:20]}", callback_data="og_set_by")],
                 [InlineKeyboardButton("👤 Linked Accounts", callback_data="og_accounts")],
                 [InlineKeyboardButton("🔙 Back to Batches", callback_data="og_batches")],
             ])
-            await _safe_edit(msg, f"⚙️ Origin / Graphy Settings\n{DIV}\nQuality: {p['video_quality']}\nExtracted By: {p['extracted_by']}\n{DIV}", reply_markup=kb)
+            await _safe_edit(msg, f"⚙️ Origin / Graphy Settings\n{DIV}\nQuality: {p['video_quality']}\nExtracted By: {_clean_by(p['extracted_by'])}\n{DIV}", reply_markup=kb)
             return
 
         if data == "og_qual_menu":
@@ -1176,10 +1184,12 @@ def register_origin_handlers(bot: Client) -> None:
         if data == "og_set_by":
             try:
                 ans = await client.ask(msg.chat.id, "✍️ Send new **Extracted By** name:", timeout=90)
-                val = (ans.text or "").strip()
-                if val:
-                    store.update_prefs(user_id, extracted_by=val, footer_label=f"➥ 🌷 {val} 🌷")
-                    await client.send_message(msg.chat.id, f"✅ Extracted By updated to **{val}**.")
+                raw = (ans.text or "").strip()
+                val = _clean_by(raw)
+                if raw and val == _clean_by("") and raw.strip("➥🌷 ").strip() != val:
+                    await client.send_message(msg.chat.id, "❌ Sirf naam bhejo (1 line, max 40 letters). Default rakha gaya.")
+                store.update_prefs(user_id, extracted_by=val, footer_label=f"➥ 🌷 {val} 🌷")
+                await client.send_message(msg.chat.id, f"✅ Extracted By: ➥ 🌷 {val} 🌷", parse_mode=ParseMode.DISABLED)
             except asyncio.TimeoutError:
                 pass
             return
