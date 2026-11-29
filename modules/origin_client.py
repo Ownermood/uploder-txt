@@ -75,6 +75,7 @@ def download_valid_thumbnail(url: str, dest_path: str, opener: Any = None) -> Op
     return None
 
 BASE = "https://www.origincoaching.co.in"
+USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 AUDIO_VARIANT = "hls_audio_.m3u8"
 HEX24_RE = re.compile(r"^[0-9a-fA-F]{24}$")
 

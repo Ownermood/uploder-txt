@@ -1,6 +1,9 @@
 import os
 import requests
 import subprocess
+
+# PW player token for .txt → .html links (set PW_TOKEN in .env if you use it)
+your_working_token = os.environ.get("PW_TOKEN", "")
 from vars import CREDIT
 from pyrogram import Client, filters
 from pyrogram.types import Message
