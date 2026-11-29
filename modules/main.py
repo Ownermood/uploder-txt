@@ -879,6 +879,26 @@ async def y2t_button(client, callback_query):
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 
+GUIDE_TEXT = (
+    "<b>📖 Bot Guide — kya kaha milega</b>\n\n"
+    "<b>📄 TXT file</b> → Bot ko seedha bhejo (har line: <code>Name:URL</code>).\n"
+    "<b>🎫 Token</b> → Apne khud ke account se app/website me login karke milta hai. TXT bhejne ke baad bot "
+    "'Enter Working Token' puchega, tab do. Nahi hai to /d bhejo.\n"
+    "<b>🟣 Origin</b> → /origin bhejo, apna email-password do. Token bot khud le leta hai.\n"
+    "<b>🍪 YouTube cookies</b> → /getcookies se dekho, /cookies se nayi upload karo.\n"
+    "<b>🆔 Chat/Group ID</b> → Group me /id bhejo.\n"
+    "<b>📊 Status</b> → /status, logs → /logs, rokna → /stop.\n\n"
+    "<b>❌ Download fail hua?</b> Fail message me neeche <b>📌 Kyu fail hua</b> aur "
+    "<b>✅ Kya karein</b> likha aayega — wahi follow karo.\n"
+    "<i>Note: DRM-protected lecture bina valid key ke download nahi hote.</i>"
+)
+
+
+@bot.on_message(filters.command(["guide", "help"]))
+async def guide_command(client, message: Message):
+    await message.reply_text(GUIDE_TEXT, disable_web_page_preview=True)
+
+
 @bot.on_message(filters.command(["id"]))
 async def id_command(client, message: Message):
     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(text="Send to Owner", url=f"tg://openmessage?user_id={OWNER}")]])
