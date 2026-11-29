@@ -922,13 +922,10 @@ async def run_all_batches(bot: Client, user_id: int, control_chat_id: int, uploa
     if all_reasons:
         rep.append("\n<b>Fail kyu hue:</b>")
         for t, e in all_reasons[:10]:
-            d = diagnose_failure(e, origin=True)
-            why = d.split("</b>", 1)[-1].split("\n")[0].strip()
-            fix = d.rsplit("</b>", 1)[-1].strip()
             rep.append(
                 f"\n🎬 <b>{html.escape(t[:60])}</b>\n"
-                f"⚠️ Error: <code>{html.escape(str(e))[:200]}</code>\n"
-                f"📌 Kyu: {why}\n✅ Kya karein: {fix}"
+                f"⚠️ Error: <code>{html.escape(str(e))[:200]}</code>"
+                + diagnose_failure(e, origin=True)
             )
         if len(all_reasons) > 10:
             rep.append(f"\n…aur {len(all_reasons) - 10} fail. 🔄 Retry Failed Tasks dabao.")

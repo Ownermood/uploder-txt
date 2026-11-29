@@ -132,8 +132,13 @@ async def progress_bar(current, total, reply, start):
 # ───────── Download failure diagnosis (reason + fix in simple Hinglish) ─────────
 _FAIL_RULES = [
     (("unsupported key format",),
-     "🔐 Portal ne is lecture ki key special (wrapped) format me di hai, jise bot ka decrypt system nahi padh pata.",
-     "Ise Graphy / Origin app ke offline download se dekho. 🔄 Retry baad me karna — portal normal key de to download ho jayega. Baaki lectures normal chalte rahenge."),
+     "\n✅ Login / Token — mil gaya\n✅ Video ID — mil gayi\n✅ Video link (playlist) — mil gaya\n"
+     "❌ Video KEY — yahi problem hai\n\n"
+     "👉 Portal ne is lecture ki key 'lock' (wrapped) format me di hai (64 bytes). "
+     "Normal key 16 bytes ki hoti hai. Bot ye locked key nahi khol pata, isliye video decrypt nahi hua.",
+     "\n1️⃣ Ye lecture Graphy / Origin app me offline download karke dekho.\n"
+     "2️⃣ 1–2 din baad 🔄 Retry karo — kabhi portal normal key deta hai, tab download ho jayega.\n"
+     "3️⃣ Baaki lectures pe koi asar nahi — woh normal upload hote rahenge."),
     (("cancelled by user",), "⏹ Tumne khud cancel kiya.", "Dobara start karna ho to phir se select karo."),
     # ── Video ID / lecture ──
     (("contenthashid", "invalid lecture reference", "video id", "videoid", "invalid id", "no video found"),
