@@ -661,7 +661,10 @@ async def _run_origin_engine(
                     stats["failed"] += 1
                     failed_items.append((sec_name, lec))
                 try:
-                    await status_msg.edit_text(f"❌ {title}\nFailed: {exc}")
+                    if type(exc).__name__ == "UnsupportedStreamError":
+                        await status_msg.edit_text(f"⚠️ {title}\n{exc}")
+                    else:
+                        await status_msg.edit_text(f"❌ {title}\nFailed: {exc}")
                 except Exception:
                     pass
             finally:

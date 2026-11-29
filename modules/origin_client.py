@@ -75,6 +75,12 @@ def download_valid_thumbnail(url: str, dest_path: str, opener: Any = None) -> Op
     return None
 
 BASE = "https://www.origincoaching.co.in"
+
+
+class UnsupportedStreamError(RuntimeError):
+    """Stream uses a key format this bot does not handle; no point trying fallbacks."""
+
+
 USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 AUDIO_VARIANT = "hls_audio_.m3u8"
 HEX24_RE = re.compile(r"^[0-9a-fA-F]{24}$")
@@ -1651,8 +1657,12 @@ class OriginClient:
                 if not matched:
                     _rk = raw_key_cache.get(seg0_kuri or "", b"")
                     diag.append(f"key_len={len(_rk)} head={_rk[:10]!r} apk={len(apk_key or b'')} seg={len(seg0_raw)}")
-                    print(f"[ORIGIN-KEY] no key matched: key_len={len(_rk)} head={_rk[:12]!r} "
+                    print(f"[ORIGIN-KEY] unsupported key format, skipping: key_len={len(_rk)} head={_rk[:12]!r} "
                           f"apk_len={len(apk_key or b'')} seg_len={len(seg0_raw)} cands={len(seg0_cands)}", flush=True)
+                    raise UnsupportedStreamError(
+                        "Is video ka encryption format bot support nahi karta.\n"
+                        "Isko Graphy / Origin app ke offline download se dekho."
+                    )
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
                     verified_key[seg0_kuri or ""] = seg0_cands[0]
                     if len(seg0_raw) % 16 == 0:
