@@ -1501,6 +1501,18 @@ class OriginClient:
                 cands.append(s1)
             except Exception:
                 pass
+        # Generic sweep for longer/unknown wrappings (e.g. raw 64-byte keys): try every block
+        if len(f) > 16 and len(f) % 16 == 0 and apk_key and len(apk_key) in (16, 24, 32):
+            try:
+                blocks = [f[i:i + 16] for i in range(0, len(f), 16)]
+                s1 = AES.new(apk_key, AES.MODE_ECB).decrypt(blocks[0])
+                for i, blk in enumerate(blocks[1:], start=1):
+                    cands.append(AES.new(s1, AES.MODE_ECB).decrypt(blk))
+                    cands.append(AES.new(apk_key, AES.MODE_ECB).decrypt(blk))
+                    cands.append(AES.new(apk_key, AES.MODE_CBC, blocks[i - 1]).decrypt(blk))
+                    cands.append(blk)
+            except Exception:
+                pass
         if len(f) >= 16:
             cands.append(f[0:16])
         # Deduplicate while preserving order
@@ -1523,9 +1535,13 @@ class OriginClient:
     ) -> bool:
         if cancel_check and cancel_check():
             raise RuntimeError("Cancelled by user.")
+        if not isinstance(getattr(self, "_dl_diag", None), dict):
+            self._dl_diag = {}
+        diag = self._dl_diag.setdefault(out_ts, [])
         try:
             txt = self.fetch_bytes(m3u8_url, retries=4, timeout=25).decode("utf-8", "ignore")
-        except Exception:
+        except Exception as e:
+            diag.append(f"m3u8 fetch: {str(e)[:60]}")
             return False
 
         # If this is a master HLS playlist (#EXT-X-STREAM-INF), pick a variant playlist and re-fetch
@@ -1543,7 +1559,8 @@ class OriginClient:
                 m3u8_url = chosen_url
                 try:
                     txt = self.fetch_bytes(m3u8_url, retries=4, timeout=25).decode("utf-8", "ignore")
-                except Exception:
+                except Exception as e:
+                    diag.append(f"variant fetch: {str(e)[:60]}")
                     return False
 
         raw_key_cache: dict[str, bytes] = {}
@@ -1602,6 +1619,7 @@ class OriginClient:
                 segs.append((line, cur_key_uri, cur_cands, cur_iv))
 
         if not segs:
+            diag.append("no segments")
             return False
 
         # Auto-validate decryption on segment 0 (and pick winning key candidate if multiple exist)
@@ -1632,6 +1650,7 @@ class OriginClient:
                         break
                 if not matched:
                     _rk = raw_key_cache.get(seg0_kuri or "", b"")
+                    diag.append(f"key_len={len(_rk)} head={_rk[:10]!r} apk={len(apk_key or b'')} seg={len(seg0_raw)}")
                     print(f"[ORIGIN-KEY] no key matched: key_len={len(_rk)} head={_rk[:12]!r} "
                           f"apk_len={len(apk_key or b'')} seg_len={len(seg0_raw)} cands={len(seg0_cands)}", flush=True)
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
@@ -1645,6 +1664,7 @@ class OriginClient:
 
         # If neither init_map nor segment 0 looks like valid media, return False so prepare_lecture_media tries fallback!
         if not init_map_uri and not self._is_valid_media_segment(first_seg_bytes or b""):
+            diag.append("seg0 not media")
             return False
 
         total_segs = len(segs)
@@ -1738,6 +1758,8 @@ class OriginClient:
 
         apk_key = self._get_apk_key(target_cid)
         os.makedirs(work_dir, exist_ok=True)
+        if not isinstance(getattr(self, "_dl_diag", None), dict):
+            self._dl_diag = {}
 
         info, stream_url = self._fetch_item_stream_info(vid, target_cid, item_type=item_type)
         if not stream_url:
@@ -1859,7 +1881,12 @@ class OriginClient:
                     last_ff_err = (res.stderr or b"").decode("utf-8", "ignore").strip()[-240:] or last_ff_err
 
             if not merged_ok:
-                raise RuntimeError(f"Stream download/merge failed: {last_ff_err or 'invalid stream data'}")
+                why = "; ".join(self._dl_diag.pop(v_ts, []) + ["audio: " + x for x in self._dl_diag.pop(a_ts, [])])
+                if not why and has_video:
+                    why = "decrypted ok, ffmpeg merge failed"
+                raise RuntimeError(
+                    f"Stream download/merge failed.\nReason: {why or 'unknown'}\nLast: {last_ff_err[-120:] or 'invalid stream data'}"
+                )
         finally:
             for tmp in (v_ts, a_ts):
                 if os.path.exists(tmp):
