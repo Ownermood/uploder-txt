@@ -36,6 +36,20 @@ BATCHES_PER_PAGE = 6
 SECTIONS_PER_PAGE = 10
 LECTURES_PER_PAGE = 10
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("MAX_CONCURRENT_JOBS", "6") or "6"))
+
+# Pyrogram get_me() is rate-limited; reuse the bot identity across handlers.
+_BOT_ME_CACHE: dict[int, Any] = {}
+
+
+async def _get_bot_me(client: Client) -> Any:
+    cached = _BOT_ME_CACHE.get(id(client))
+    if cached is not None:
+        return cached
+    me = getattr(client, "me", None)
+    if me is None:
+        me = await client.get_me()
+    _BOT_ME_CACHE[id(client)] = me
+    return me
 WORK_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "origin_tmp")
 SESSION_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "origin_sessions.db")
 
@@ -269,21 +283,29 @@ async def _get_client(user_id: int, force_refresh: bool = False) -> Optional[Ori
     return client
 
 
+def _clean_by(raw: Any) -> str:
+    """Single short line for 'Extracted By'; falls back to CREDIT if junk was saved."""
+    default_by = (CREDIT or "CLAT OWNER").strip() or "CLAT OWNER"
+    val = str(raw or "").strip().splitlines()[0].strip() if str(raw or "").strip() else ""
+    val = val.strip("➥🌷 ").strip()
+    if not val or len(val) > 40 or re.search(r"(?i)index:|title:|batch:|extracted by", val):
+        return default_by
+    return val
+
+
 def _format_caption(index: int, title: str, topic: str, batch_name: str, prefs: dict[str, Any]) -> str:
     seq = f"{max(1, int(index)):03d}"
     clean_title = html.escape((title or "Untitled Lecture").strip())
     clean_topic = html.escape((topic or clean_title).strip())
     clean_batch = html.escape((batch_name or "Course Batch").strip())
-    clean_by = html.escape((prefs.get("extracted_by") or "CLAT OWNER").strip())
-    clean_url = html.escape((prefs.get("footer_url") or "https://t.me/CLAT_OWNER").strip(), quote=True)
-    clean_label = html.escape((prefs.get("footer_label") or f"➥ 🌷 {clean_by} 🌷").strip())
+    clean_by = html.escape(_clean_by(prefs.get("extracted_by")))
+    clean_url = html.escape((prefs.get("footer_url") or CREDIT_LINK or "https://t.me/CLAT_OWNER").strip(), quote=True)
     return (
         f"<b>Index:</b> {seq}\n\n"
         f"<b>Title:</b> {clean_title}\n\n"
         f"<b>Topic:</b> {clean_topic}\n\n"
         f"<b>Batch:</b> {clean_batch}\n\n"
-        f"<b>Extracted By:</b> {clean_by}\n\n"
-        f'<a href="{clean_url}">{clean_label}</a>'
+        f'<b>Extracted By:</b> <a href="{clean_url}">➥ 🌷 {clean_by} 🌷</a>'
     )
 
 
@@ -551,7 +573,7 @@ async def _run_origin_engine(
     req_q = prefs["video_quality"]
     cancel_ev = threading.Event()
     _cancel_events[user_id] = cancel_ev
-    me = await bot.get_me()
+    me = await _get_bot_me(bot)
     bot_username = me.username or "bot"
 
     if total > 1:
@@ -660,7 +682,8 @@ async def _run_origin_engine(
                     failed_items.append((sec_name, lec))
                     fail_reasons.append((title, str(exc)))
                 try:
-                    await status_msg.edit_text(f"❌ {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
+                    icon = "⚠️" if type(exc).__name__ == "UnsupportedStreamError" else "❌"
+                    await status_msg.edit_text(f"{icon} {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
                 except Exception:
                     pass
             finally:
@@ -947,7 +970,7 @@ def register_origin_handlers(bot: Client) -> None:
     """Attach all Origin Coaching / Graphy commands & callbacks to the Pyrogram bot."""
 
     async def cmd_origin(client: Client, m: Message) -> None:
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(m.from_user.id, me.username or ""):
             return
         if store.get_active_account(m.from_user.id):
@@ -1013,7 +1036,7 @@ def register_origin_handlers(bot: Client) -> None:
             )
 
     async def cmd_odebug(client: Client, m: Message) -> None:
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(m.from_user.id, me.username or ""):
             return
         oc = await _get_client(m.from_user.id)
@@ -1031,13 +1054,22 @@ def register_origin_handlers(bot: Client) -> None:
             except Exception as e:
                 snip = f"ERR: {e}"
             bs = oc.discover_batches()
-            return f"Batches ({len(bs)}):\n" + "\n".join(f"- {b['title']}" for b in bs) + f"\n\n/s/mycourses/get:\n{snip}"
+            dom = ""
+            if bs:
+                try:
+                    th = oc._http_get_bytes(f"{oc.base_url}/s/courses/{bs[0]['id']}/take", headers=hdrs, timeout=15).decode("utf-8", "ignore")
+                    ms = list(re.finditer(r"<div\s+[^>]*class=[\"'][^\"']*\b(courseItem|courseSubItem)\b", th))
+                    dom = f"items={len(ms)}\n" + "\n---\n".join(th[x.start():x.start() + 700] for x in ms[:3])
+                except Exception as e:
+                    dom = f"ERR: {e}"
+            return (f"Batches ({len(bs)}):\n" + "\n".join(f"- {b['title']}" for b in bs)
+                    + f"\n\n/s/mycourses/get:\n{snip[:300]}\n\n/take DOM sample:\n{dom}")
         rep = await asyncio.to_thread(_run)
-        await status.edit_text(rep[:4000])
+        await status.edit_text(rep[:4000], parse_mode=ParseMode.DISABLED)
 
     async def on_origin_callback(client: Client, cq: CallbackQuery) -> None:
         user_id = cq.from_user.id
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(user_id, me.username or ""):
             await cq.answer("Not authorized.", show_alert=True)
             return
@@ -1381,11 +1413,11 @@ def register_origin_handlers(bot: Client) -> None:
             p = store.get_prefs(user_id)
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton(f"🎬 Video Quality: {p['video_quality']}", callback_data="og_qual_menu")],
-                [InlineKeyboardButton(f"✍️ Extracted By: {p['extracted_by'][:20]}", callback_data="og_set_by")],
+                [InlineKeyboardButton(f"✍️ Extracted By: {_clean_by(p['extracted_by'])[:20]}", callback_data="og_set_by")],
                 [InlineKeyboardButton("👤 Linked Accounts", callback_data="og_accounts")],
                 [InlineKeyboardButton("🔙 Back to Batches", callback_data="og_batches")],
             ])
-            await _safe_edit(msg, f"⚙️ Origin / Graphy Settings\n{DIV}\nQuality: {p['video_quality']}\nExtracted By: {p['extracted_by']}\n{DIV}", reply_markup=kb)
+            await _safe_edit(msg, f"⚙️ Origin / Graphy Settings\n{DIV}\nQuality: {p['video_quality']}\nExtracted By: {_clean_by(p['extracted_by'])}\n{DIV}", reply_markup=kb)
             return
 
         if data == "og_qual_menu":
@@ -1405,10 +1437,12 @@ def register_origin_handlers(bot: Client) -> None:
         if data == "og_set_by":
             try:
                 ans = await client.ask(msg.chat.id, "✍️ Send new **Extracted By** name:", timeout=90)
-                val = (ans.text or "").strip()
-                if val:
-                    store.update_prefs(user_id, extracted_by=val, footer_label=f"➥ 🌷 {val} 🌷")
-                    await client.send_message(msg.chat.id, f"✅ Extracted By updated to **{val}**.")
+                raw = (ans.text or "").strip()
+                val = _clean_by(raw)
+                if raw and val == _clean_by("") and raw.strip("➥🌷 ").strip() != val:
+                    await client.send_message(msg.chat.id, "❌ Sirf naam bhejo (1 line, max 40 letters). Default rakha gaya.")
+                store.update_prefs(user_id, extracted_by=val, footer_label=f"➥ 🌷 {val} 🌷")
+                await client.send_message(msg.chat.id, f"✅ Extracted By: ➥ 🌷 {val} 🌷", parse_mode=ParseMode.DISABLED)
             except asyncio.TimeoutError:
                 pass
             return

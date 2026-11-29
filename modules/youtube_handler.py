@@ -4,7 +4,7 @@ import requests
 import subprocess
 import asyncio
 import yt_dlp
-from pyromod import listen
+import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client
 from pyrogram.types import Message
 from pyrogram.errors import FloodWait

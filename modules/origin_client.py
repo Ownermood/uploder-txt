@@ -75,6 +75,13 @@ def download_valid_thumbnail(url: str, dest_path: str, opener: Any = None) -> Op
     return None
 
 BASE = "https://www.origincoaching.co.in"
+
+
+class UnsupportedStreamError(RuntimeError):
+    """Stream uses a key format this bot does not handle; no point trying fallbacks."""
+
+
+USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
 AUDIO_VARIANT = "hls_audio_.m3u8"
 HEX24_RE = re.compile(r"^[0-9a-fA-F]{24}$")
 
@@ -714,6 +721,45 @@ class OriginClient:
         return OriginClient._unpad_pkcs7(raw).decode("utf-8", "ignore")
 
     @staticmethod
+    def _dom_item_title(tag: str, chunk: str) -> str:
+        """Best-effort title for one Graphy/Spayee courseItem DOM node."""
+        def _clean(raw: str) -> str:
+            txt = re.sub(r"<[^>]+>", " ", raw or "")
+            return html_lib.unescape(re.sub(r"\s+", " ", txt)).strip()
+
+        junk = {"", "video", "pdf", "lecture", "untitled", "label", "liveclass", "play", "locked", "new"}
+        dur_re = re.compile(r"^\(?\d{1,2}(:\d{2}){1,2}\)?$|^\d+\s*(min|mins|sec|hr|hrs)$", re.I)
+
+        def _ok(t: str) -> bool:
+            return bool(t) and t.lower() not in junk and not dur_re.match(t) and len(t) <= 300
+
+        # 1. attributes on the item tag itself
+        for attr in ("data-title", "data-name", "title", "aria-label", "data-label"):
+            m = re.search(attr + r"""\s*=\s*(["'])(.*?)\1""", tag, re.I | re.S)
+            if m and _ok(_clean(m.group(2))):
+                return _clean(m.group(2))
+        # 2. any element whose class mentions title / name / heading
+        for m in re.finditer(
+            r"""<(\w+)[^>]*class=["'][^"']*(?:title|name|heading|label)[^"']*["'][^>]*>(.*?)</\1>""",
+            chunk, re.I | re.S,
+        ):
+            t = _clean(m.group(2))
+            if _ok(t):
+                return t
+        # 3. same attributes on inner elements (links / spans)
+        for attr in ("data-title", "title", "aria-label"):
+            m = re.search(attr + r"""\s*=\s*(["'])(.*?)\1""", chunk, re.I | re.S)
+            if m and _ok(_clean(m.group(2))):
+                return _clean(m.group(2))
+        # 4. first meaningful visible text in the node
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", chunk, flags=re.I | re.S)
+        for piece in re.split(r"<[^>]+>", body):
+            t = html_lib.unescape(re.sub(r"\s+", " ", piece)).strip()
+            if _ok(t) and len(t) >= 2:
+                return t
+        return ""
+
+    @staticmethod
     def _parse_take_html_outline(
         html_doc: str,
         target_cid: str,
@@ -731,6 +777,7 @@ class OriginClient:
         sections: dict[str, list[dict[str, Any]]] = {}
         cur_section = "General Lectures"
         seen_ids: set[str] = set()
+        sec_counts: dict[str, int] = {}
 
         for idx, m in enumerate(matches):
             tag = m.group(0)
@@ -746,15 +793,7 @@ class OriginClient:
             item_id = id_m.group(1).strip()
             item_type = type_m.group(1).strip().lower()
 
-            title_m = re.search(
-                r"""<div[^>]*class=["'][^"']*\btitle\b[^"']*["'][^>]*>(.*?)</div>""",
-                chunk,
-                re.IGNORECASE | re.DOTALL,
-            )
-            title = ""
-            if title_m:
-                raw_t = re.sub(r"<[^>]+>", " ", title_m.group(1))
-                title = html_lib.unescape(re.sub(r"\s+", " ", raw_t)).strip()
+            title = OriginClient._dom_item_title(tag, chunk)
 
             if item_type == "label":
                 if title:
@@ -769,8 +808,11 @@ class OriginClient:
                 continue
             seen_ids.add(norm_id)
 
+            # top-level items (not inside a label/accordion) belong to "General Lectures"
             sec_name = cur_section if kind == "courseSubItem" else "General Lectures"
-            final_title = title or f"Lecture {len(seen_ids)}"
+            sec_counts[sec_name] = sec_counts.get(sec_name, 0) + 1
+            kind_word = "PDF" if item_type == "pdf" else "Lecture"
+            final_title = title or f"{kind_word} {sec_counts[sec_name]}"
             sections.setdefault(sec_name, []).append(
                 {
                     "id": norm_id,
@@ -1418,6 +1460,25 @@ class OriginClient:
         if len(f) == 16:
             cands.append(f)
             return cands
+        # Newer Graphy servers return the wrapped key as text: base64 (48 bytes -> 64 chars)
+        # or hex. Decode it first and run the normal unwrap on the raw bytes.
+        txt = f.strip()
+        decoded: list[bytes] = []
+        if len(txt) in (64, 96, 128) and re.fullmatch(rb"[0-9a-fA-F]+", txt):
+            try:
+                decoded.append(bytes.fromhex(txt.decode("ascii")))
+            except ValueError:
+                pass
+        if len(txt) >= 22 and re.fullmatch(rb"[A-Za-z0-9+/=_-]+", txt):
+            try:
+                b = base64.b64decode(txt.replace(b"-", b"+").replace(b"_", b"/") + b"=" * (-len(txt) % 4))
+                if len(b) in (16, 32, 48, 64):
+                    decoded.append(b)
+            except Exception:
+                pass
+        for d in decoded:
+            if d != f:
+                cands.extend(OriginClient._candidate_keys_from_bytes(apk_key, d))
         # 32-char ASCII hex key
         stripped = f.strip()
         if len(stripped) == 32 and re.fullmatch(rb"[0-9a-fA-F]{32}", stripped):
@@ -1446,6 +1507,18 @@ class OriginClient:
                 cands.append(s1)
             except Exception:
                 pass
+        # Generic sweep for longer/unknown wrappings (e.g. raw 64-byte keys): try every block
+        if len(f) > 16 and len(f) % 16 == 0 and apk_key and len(apk_key) in (16, 24, 32):
+            try:
+                blocks = [f[i:i + 16] for i in range(0, len(f), 16)]
+                s1 = AES.new(apk_key, AES.MODE_ECB).decrypt(blocks[0])
+                for i, blk in enumerate(blocks[1:], start=1):
+                    cands.append(AES.new(s1, AES.MODE_ECB).decrypt(blk))
+                    cands.append(AES.new(apk_key, AES.MODE_ECB).decrypt(blk))
+                    cands.append(AES.new(apk_key, AES.MODE_CBC, blocks[i - 1]).decrypt(blk))
+                    cands.append(blk)
+            except Exception:
+                pass
         if len(f) >= 16:
             cands.append(f[0:16])
         # Deduplicate while preserving order
@@ -1468,9 +1541,13 @@ class OriginClient:
     ) -> bool:
         if cancel_check and cancel_check():
             raise RuntimeError("Cancelled by user.")
+        if not isinstance(getattr(self, "_dl_diag", None), dict):
+            self._dl_diag = {}
+        diag = self._dl_diag.setdefault(out_ts, [])
         try:
             txt = self.fetch_bytes(m3u8_url, retries=4, timeout=25).decode("utf-8", "ignore")
-        except Exception:
+        except Exception as e:
+            diag.append(f"m3u8 fetch: {str(e)[:60]}")
             return False
 
         # If this is a master HLS playlist (#EXT-X-STREAM-INF), pick a variant playlist and re-fetch
@@ -1488,7 +1565,8 @@ class OriginClient:
                 m3u8_url = chosen_url
                 try:
                     txt = self.fetch_bytes(m3u8_url, retries=4, timeout=25).decode("utf-8", "ignore")
-                except Exception:
+                except Exception as e:
+                    diag.append(f"variant fetch: {str(e)[:60]}")
                     return False
 
         raw_key_cache: dict[str, bytes] = {}
@@ -1547,6 +1625,7 @@ class OriginClient:
                 segs.append((line, cur_key_uri, cur_cands, cur_iv))
 
         if not segs:
+            diag.append("no segments")
             return False
 
         # Auto-validate decryption on segment 0 (and pick winning key candidate if multiple exist)
@@ -1576,6 +1655,14 @@ class OriginClient:
                     if matched:
                         break
                 if not matched:
+                    _rk = raw_key_cache.get(seg0_kuri or "", b"")
+                    diag.append(f"key_len={len(_rk)} head={_rk[:10]!r} apk={len(apk_key or b'')} seg={len(seg0_raw)}")
+                    print(f"[ORIGIN-KEY] unsupported key format, skipping: key_len={len(_rk)} head={_rk[:12]!r} "
+                          f"apk_len={len(apk_key or b'')} seg_len={len(seg0_raw)} cands={len(seg0_cands)}", flush=True)
+                    raise UnsupportedStreamError(
+                        "Is video ka encryption format bot support nahi karta.\n"
+                        "Isko Graphy / Origin app ke offline download se dekho."
+                    )
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
                     verified_key[seg0_kuri or ""] = seg0_cands[0]
                     if len(seg0_raw) % 16 == 0:
@@ -1587,6 +1674,7 @@ class OriginClient:
 
         # If neither init_map nor segment 0 looks like valid media, return False so prepare_lecture_media tries fallback!
         if not init_map_uri and not self._is_valid_media_segment(first_seg_bytes or b""):
+            diag.append("seg0 not media")
             return False
 
         total_segs = len(segs)
@@ -1680,6 +1768,8 @@ class OriginClient:
 
         apk_key = self._get_apk_key(target_cid)
         os.makedirs(work_dir, exist_ok=True)
+        if not isinstance(getattr(self, "_dl_diag", None), dict):
+            self._dl_diag = {}
 
         info, stream_url = self._fetch_item_stream_info(vid, target_cid, item_type=item_type)
         if not stream_url:
@@ -1801,7 +1891,12 @@ class OriginClient:
                     last_ff_err = (res.stderr or b"").decode("utf-8", "ignore").strip()[-240:] or last_ff_err
 
             if not merged_ok:
-                raise RuntimeError(f"Stream download/merge failed: {last_ff_err or 'invalid stream data'}")
+                why = "; ".join(self._dl_diag.pop(v_ts, []) + ["audio: " + x for x in self._dl_diag.pop(a_ts, [])])
+                if not why and has_video:
+                    why = "decrypted ok, ffmpeg merge failed"
+                raise RuntimeError(
+                    f"Stream download/merge failed.\nReason: {why or 'unknown'}\nLast: {last_ff_err[-120:] or 'invalid stream data'}"
+                )
         finally:
             for tmp in (v_ts, a_ts):
                 if os.path.exists(tmp):

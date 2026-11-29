@@ -38,13 +38,13 @@ from text_handler import text_to_txt
 from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
 import origin_handler
 from utils import progress_bar
-from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
+from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip, START_PIC
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, OWNER_ID, ADMINS, AUTH_MESSAGES, cookies_file_path
 from aiohttp import ClientSession
 from subprocess import getstatusoutput
 from aiohttp import web
 import random
-from pyromod import listen
+import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client, filters
 from pyrogram.types import Message, InputMediaPhoto
 from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated
@@ -77,94 +77,86 @@ origin_handler.register_origin_handlers(bot)
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
+BANNER = START_PIC
+LINE = "━━━━━━━━━━━━━━━━━━━━"
+
+def main_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔐 Origin / Graphy Login", callback_data="og_open")],
+        [InlineKeyboardButton("📚 Commands", callback_data="cmd_command"), InlineKeyboardButton("⚙️ Settings", callback_data="setttings")],
+        [InlineKeyboardButton("💎 Features", callback_data="feat_command"), InlineKeyboardButton("👑 Premium", callback_data="upgrade_command")],
+        [InlineKeyboardButton("💬 Support", url=f"tg://openmessage?user_id={OWNER}"), InlineKeyboardButton("📢 Channel", url="https://t.me/+2y45kqIrSg5iYTI1")],
+    ])
+
+def back_btn(cb="back_to_main_menu", text="⬅️ Back"):
+    return [InlineKeyboardButton(text, callback_data=cb)]
+
+def home_caption(first_name, user_id, status_line=""):
+    return (
+        f"<b>👋 Hey <a href='tg://user?id={user_id}'>{first_name}</a>!</b>\n"
+        f"<b>Welcome to Uploader Bot</b> 🚀\n"
+        f"{LINE}\n"
+        f"<blockquote>📄 Send a <b>.txt</b> file or any link —\n"
+        f"I'll download it and upload it straight to Telegram.</blockquote>\n"
+        f"{status_line}"
+        f"{LINE}\n"
+        f"<i>Tap a button below to get started 👇</i>"
+    )
+
+async def show_page(callback_query, caption, keyboard):
+    try:
+        await callback_query.message.edit_media(InputMediaPhoto(media=BANNER, caption=caption), reply_markup=keyboard)
+    except Exception:
+        try:
+            await callback_query.message.edit_text(caption, reply_markup=keyboard, disable_web_page_preview=True)
+        except Exception:
+            pass
+    try:
+        await callback_query.answer()
+    except Exception:
+        pass
+
+# .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_message(filters.command("start"))
 async def start(bot, m: Message):
     try:
         user_id = m.chat.id
-        user = await bot.get_me()
-        bot_username = user.username
+        me = await bot.get_me()
+        bot_username = me.username
+        name = m.from_user.first_name
 
-        caption = f"🌟 Welcome {m.from_user.mention} ! 🌟"
+        loading = f"<b>👋 Hey {name}!</b>\n\n⏳ <i>Getting things ready…</i>\n<code>▰▰▰▱▱▱▱▱▱▱</code>"
         has_photo = False
         try:
-            start_message = await bot.send_photo(
-                chat_id=m.chat.id,
-                photo="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-                caption=caption
-            )
+            msg = await bot.send_photo(chat_id=m.chat.id, photo=BANNER, caption=loading)
             has_photo = True
         except Exception:
-            start_message = await m.reply_text(caption)
+            msg = await m.reply_text(loading)
 
         async def edit_msg(text, reply_markup=None):
             if has_photo:
-                await start_message.edit_caption(text, reply_markup=reply_markup)
+                await msg.edit_caption(text, reply_markup=reply_markup)
             else:
-                await start_message.edit_text(text, reply_markup=reply_markup, disable_web_page_preview=True)
+                await msg.edit_text(text, reply_markup=reply_markup, disable_web_page_preview=True)
 
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Initializing Uploader bot... 🤖\n\n"
-            f"Progress: [⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️⬜️] 0%\n\n"
-        )
+        await asyncio.sleep(0.6)
+        await edit_msg(f"<b>👋 Hey {name}!</b>\n\n🔍 <i>Checking your plan…</i>\n<code>▰▰▰▰▰▰▰▱▱▱</code>")
 
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Loading features... ⏳\n\n"
-            f"Progress: [🟥🟥🟥⬜️⬜️⬜️⬜️⬜️⬜️⬜️] 25%\n\n"
-        )
-
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"This may take a moment, sit back and relax! 😊\n\n"
-            f"Progress: [🟧🟧🟧🟧🟧⬜️⬜️⬜️⬜️⬜️] 50%\n\n"
-        )
-
-        await asyncio.sleep(1)
-        await edit_msg(
-            f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-            f"Checking subscription status... 🔍\n\n"
-            f"Progress: [🟨🟨🟨🟨🟨🟨🟨🟨⬜️⬜️] 75%\n\n"
-        )
-
-        await asyncio.sleep(1)
         is_authorized = db.is_user_authorized(user_id, bot_username)
         is_admin = db.is_admin(user_id)
+        await asyncio.sleep(0.6)
 
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("🔐 Origin / Graphy Login", callback_data="og_open")],
-            [InlineKeyboardButton("✨ Commands", callback_data="cmd_command")],
-            [InlineKeyboardButton("💎 Features", callback_data="feat_command"), InlineKeyboardButton("⚙️ Settings", callback_data="setttings")],
-            [InlineKeyboardButton("💳 Plans", callback_data="upgrade_command")],
-            [InlineKeyboardButton(text="📞 Contact", url=f"tg://openmessage?user_id={OWNER}"), InlineKeyboardButton(text="🦅 Join", url="https://t.me/+2y45kqIrSg5iYTI1")],
-        ])
-
-        if is_authorized:
-            user_info = db.get_user_expiry_info(user_id, bot_username)
-            subscription_text = ""
-            if user_info and not is_admin:
-                subscription_text = f"\n📅 Subscription expires in {user_info['days_left']} days\n"
-            await edit_msg(
-                f"🌟 Welcome {m.from_user.first_name}! 🌟\n\n"
-                f"Great! You are a premium member!\n"
-                + subscription_text +
-                f"Use button : **✨ Commands** to get started 🌟\n\n"
-                f"If you face any problem contact -  [{CREDIT}⁬](tg://openmessage?user_id={OWNER})\n",
-                reply_markup=keyboard
-            )
+        if is_admin:
+            status = "👑 <b>Plan :</b> Owner / Admin\n"
+        elif is_authorized:
+            info = db.get_user_expiry_info(user_id, bot_username)
+            days = f" • <b>{info['days_left']}</b> days left" if info else ""
+            status = f"💎 <b>Plan :</b> Premium{days}\n"
         else:
-            await asyncio.sleep(2)
-            await edit_msg(
-                f" 🎉 Welcome {m.from_user.first_name} to DRM Bot! 🎉\n\n"
-                f"**You are currently using the free version.** 🆓\n\n"
-                f"<blockquote expandable>I'm here to make your life easier by downloading videos from your **.txt** file 📄 and uploading them directly to Telegram!</blockquote>\n\n"
-                f"**Want to get started? Press /id**\n\n"
-                f"💬 Contact : [{CREDIT}⁬](tg://openmessage?user_id={OWNER}) to Get The Subscription 🎫 and unlock the full potential of your new bot! 🔓\n",
-                reply_markup=keyboard
-            )
+            status = (f"🆓 <b>Plan :</b> Free\n"
+                      f"🔓 <i>Send /id to {CREDIT} to unlock Premium</i>\n")
+
+        await edit_msg(home_caption(name, m.from_user.id, status), reply_markup=main_keyboard())
     except Exception as e:
         print(f"Start handler error: {e}")
         try:
@@ -173,171 +165,104 @@ async def start(bot, m: Message):
             pass
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
-# .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("back_to_main_menu"))
 async def back_to_main_menu(client, callback_query):
-    user_id = callback_query.from_user.id
-    first_name = callback_query.from_user.first_name
-    caption = f"✨ **Welcome [{first_name}](tg://user?id={user_id}) in My uploader bot**"
-    keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("🔐 Origin / Graphy Login", callback_data="og_open")],
-            [InlineKeyboardButton("✨ Commands", callback_data="cmd_command")],
-            [InlineKeyboardButton("💎 Features", callback_data="feat_command"), InlineKeyboardButton("⚙️ Settings", callback_data="setttings")],
-            [InlineKeyboardButton("💳 Plans", callback_data="upgrade_command")],
-            [InlineKeyboardButton(text="📞 Contact", url=f"tg://openmessage?user_id={OWNER}"), InlineKeyboardButton(text="🦅 Join", url="https://t.me/+2y45kqIrSg5iYTI1")],
-        ])
-    
-    await callback_query.message.edit_media(
-      InputMediaPhoto(
-        media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-        caption=caption
-      ),
-      reply_markup=keyboard
-    )
-    await callback_query.answer()  
+    u = callback_query.from_user
+    await show_page(callback_query, home_caption(u.first_name, u.id), main_keyboard())
 
-# .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("cmd_command"))
 async def cmd(client, callback_query):
-    user_id = callback_query.from_user.id
-    first_name = callback_query.from_user.first_name
-    caption = f"✨ **Welcome [{first_name}](tg://user?id={user_id})\nChoose Button to select Commands**"
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚻 User", callback_data="user_command"), InlineKeyboardButton("🚹 Owner", callback_data="owner_command")],
-        [InlineKeyboardButton("🔙 Back to Main Menu", callback_data="back_to_main_menu")]
-    ])
-    await callback_query.message.edit_media(
-    InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-      caption=caption
-    ),
-    reply_markup=keyboard
+    caption = (
+        f"<b>📚 Commands Menu</b>\n{LINE}\n"
+        f"<blockquote>Pick a category to see what I can do.</blockquote>"
     )
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("👤 User", callback_data="user_command"), InlineKeyboardButton("🛡️ Owner", callback_data="owner_command")],
+        back_btn(),
+    ])
+    await show_page(callback_query, caption, keyboard)
+
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("user_command"))
 async def help_button(client, callback_query):
-  user_id = callback_query.from_user.id
-  first_name = callback_query.from_user.first_name
-  keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Commands", callback_data="cmd_command")]])
-  caption = (
-        f"💥 𝐁𝐎𝐓𝐒 𝐂𝐎𝐌𝐌𝐀𝐍𝐃𝐒\n"
-        f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n" 
-        f"📌 𝗠𝗮𝗶𝗻 𝗙𝗲𝗮𝘁𝘂𝗿𝗲𝘀:\n\n"  
-        f"➥ /start – Bot Status Check\n"
-        f"➥ /origin – Origin / Graphy Batch Manager\n"
-        f"➥ /ologin – Login to Origin / Graphy Account\n"
-        f"➥ /y2t – YouTube → .txt Converter\n"  
-        f"➥ /ytm – YouTube → .mp3 downloader\n"
-        f"➥ /t2t – Text → .txt Generator\n"
-        f"➥ /t2h – .txt → .html Converter\n" 
-        f"➥ /stop – Cancel Running Task\n"
-        f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰ \n" 
-        f"⚙️ 𝗧𝗼𝗼𝗹𝘀 & 𝗦𝗲𝘁𝘁𝗶𝗻𝗴𝘀: \n\n" 
-        f"➥ /cookies – Update YT Cookies\n" 
-        f"➥ /id – Get Chat/User ID\n"  
-        f"➥ /info – User Details\n"  
-        f"➥ /logs – View Bot Activity\n"
-        f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"
-        f"💡 𝗡𝗼𝘁𝗲:\n\n"  
-        f"• Send any link for auto-extraction\n"
-        f"• Send direct .txt file for auto-extraction\n"
-        f"• Supports batch processing\n\n"  
-        f"╭────────⊰◆⊱────────╮\n"   
-        f" ➠ 𝐌𝐚𝐝𝐞 𝐁𝐲 : {CREDIT} 💻\n"
-        f"╰────────⊰◆⊱────────╯\n"
-  )
-    
-  await callback_query.message.edit_media(
-    InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-      caption=caption
-    ),
-    reply_markup=keyboard
+    keyboard = InlineKeyboardMarkup([back_btn("cmd_command")])
+    caption = (
+        f"<b>👤 User Commands</b>\n{LINE}\n"
+        f"<b>🚀 Main</b>\n"
+        f"<blockquote>/start — Home &amp; status\n"
+        f"/origin — Origin / Graphy batches\n"
+        f"/ologin — Login to Origin / Graphy\n"
+        f"/y2t — YouTube ➜ .txt\n"
+        f"/ytm — YouTube ➜ .mp3\n"
+        f"/t2t — Text ➜ .txt\n"
+        f"/t2h — .txt ➜ .html\n"
+        f"/stop — Cancel running task</blockquote>\n"
+        f"<b>🧰 Tools</b>\n"
+        f"<blockquote>/cookies — Update YT cookies\n"
+        f"/id — Get chat / user ID\n"
+        f"/info — Your details\n"
+        f"/logs — Bot activity</blockquote>\n"
+        f"<b>💡 Tip:</b> <i>Just send a link or a .txt file — I'll handle the rest.</i>\n"
+        f"{LINE}\n<i>⚡ Made by {CREDIT}</i>"
     )
-# .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
-@bot.on_callback_query(filters.regex("owner_command"))
-async def help_button(client, callback_query):
-  user_id = callback_query.from_user.id
-  first_name = callback_query.from_user.first_name
-  keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Commands", callback_data="cmd_command")]])
-  caption = (
-        f"👤 𝐁𝐨𝐭 𝐎𝐰𝐧𝐞𝐫 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬\n\n" 
-        f"➥ /add xxxx – Add User ID\n" 
-        f"➥ /remove xxxx – Remove User ID\n"  
-        f"➥ /users – Total User List\n"  
-        f"➥ /broadcast – For Broadcasting\n"  
-        f"➥ /broadusers – All Broadcasting Users\n"  
-        f"➥ /reset – Reset Bot\n"
-        f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"  
-        f"╭────────⊰◆⊱────────╮\n"   
-        f" ➠ 𝐌𝐚𝐝𝐞 𝐁𝐲 : {CREDIT} 💻\n"
-        f"╰────────⊰◆⊱────────╯\n"
-  )
-    
-  await callback_query.message.edit_media(
-    InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-      caption=caption
-    ),
-    reply_markup=keyboard
-  )
+    await show_page(callback_query, caption, keyboard)
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
+@bot.on_callback_query(filters.regex("owner_command"))
+async def owner_help_button(client, callback_query):
+    keyboard = InlineKeyboardMarkup([back_btn("cmd_command")])
+    caption = (
+        f"<b>🛡️ Owner Commands</b>\n{LINE}\n"
+        f"<blockquote>/add <code>id</code> — Add user\n"
+        f"/remove <code>id</code> — Remove user\n"
+        f"/users — All users\n"
+        f"/broadcast — Send to everyone\n"
+        f"/broadusers — Broadcast list\n"
+        f"/reset — Reset bot</blockquote>\n"
+        f"{LINE}\n<i>⚡ Made by {CREDIT}</i>"
+    )
+    await show_page(callback_query, caption, keyboard)
+
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("upgrade_command"))
 async def upgrade_button(client, callback_query):
-  user_id = callback_query.from_user.id
-  first_name = callback_query.from_user.first_name
-  keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Main Menu", callback_data="back_to_main_menu")]])
-  caption = (
-           f" 🎉 Welcome [{first_name}](tg://user?id={user_id}) to DRM Bot! 🎉\n\n"
-           f"You can have access to download all Non-DRM+AES Encrypted URLs 🔐 including\n\n"
-           f"<blockquote>• 📚 Appx Zip+Encrypted Url\n"
-           f"• 🎓 Classplus DRM+ NDRM\n"
-           f"• 🧑‍🏫 PhysicsWallah Only Login\n"
-           f"• 📚 CareerWill + PDF\n"
-           f"• 🎓 Khan GS\n"
-           f"• 🎓 Study Iq DRM\n"
-           f"• 🚀 APPX + APPX Enc PDF\n"
-           f"• 🎓 Vimeo Protection\n"
-           f"• 🎓 Brightcove Protection\n"
-           f"• 🎓 Visionias Protection\n"
-           f"• 🎓 Zoom Video\n"
-           f"• 🎓 Utkarsh Protection(Video + PDF)\n"
-           f"• 🎓 All Non DRM+AES Encrypted URLs\n"
-           f"• 🎓 MPD URLs if the key is known (e.g., Mpd_url?key=key XX:XX)</blockquote>\n\n"
-           f"If you want to buy membership of the bot, feel free to contact [{CREDIT}](tg://user?id={OWNER})\n"
-    )  
-    
-  await callback_query.message.edit_media(
-    InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-      caption=caption
-    ),
-    reply_markup=keyboard
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("💬 Buy Premium", url=f"tg://openmessage?user_id={OWNER}")],
+        back_btn(),
+    ])
+    caption = (
+        f"<b>👑 Premium Access</b>\n{LINE}\n"
+        f"<b>Supported platforms</b>\n"
+        f"<blockquote expandable>📚 Appx Zip + Encrypted URL\n"
+        f"🎓 Classplus DRM + Non-DRM\n"
+        f"🧑‍🏫 PhysicsWallah (login)\n"
+        f"📚 CareerWill + PDF\n"
+        f"🎓 Khan GS • Study IQ DRM\n"
+        f"🚀 Appx + Appx Enc PDF\n"
+        f"🎬 Vimeo • Brightcove • Zoom\n"
+        f"🎓 VisionIAS • Utkarsh (Video + PDF)\n"
+        f"🔐 All Non-DRM + AES URLs\n"
+        f"🔑 MPD with known key <code>url?key=XX:XX</code></blockquote>\n"
+        f"{LINE}\n<i>Tap <b>Buy Premium</b> to contact {CREDIT}</i>"
     )
-# .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
+    await show_page(callback_query, caption, keyboard)
+
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("setttings"))
 async def settings_button(client, callback_query):
-    caption = "✨ <b>My Premium BOT Settings Panel</b> ✨"
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("📝 Caption Style", callback_data="caption_style_command"), InlineKeyboardButton("🖋️ File Name", callback_data="file_name_command")],
-        [InlineKeyboardButton("🌅 Thumbnail", callback_data="thummbnail_command")],
-        [InlineKeyboardButton("✍️ Add Credit", callback_data="add_credit_command"), InlineKeyboardButton("🔏 Set Token", callback_data="set_token_command")],
-        [InlineKeyboardButton("📽️ Video Quality", callback_data="quality_command"), InlineKeyboardButton("🏷️ Topic", callback_data="topic_command")],
-        [InlineKeyboardButton("🔄 Reset", callback_data="resset_command")],
-        [InlineKeyboardButton("🔙 Back to Main Menu", callback_data="back_to_main_menu")]
-    ])
-
-    await callback_query.message.edit_media(
-    InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
-      caption=caption
-    ),
-    reply_markup=keyboard
+    caption = (
+        f"<b>⚙️ Settings</b>\n{LINE}\n"
+        f"<blockquote>Customise how your files look &amp; get uploaded.</blockquote>"
     )
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📝 Caption", callback_data="caption_style_command"), InlineKeyboardButton("🖋️ File Name", callback_data="file_name_command")],
+        [InlineKeyboardButton("🌅 Thumbnail", callback_data="thummbnail_command"), InlineKeyboardButton("✍️ Credit", callback_data="add_credit_command")],
+        [InlineKeyboardButton("🔏 Tokens", callback_data="set_token_command"), InlineKeyboardButton("🎞️ Quality", callback_data="quality_command")],
+        [InlineKeyboardButton("🏷️ Topic", callback_data="topic_command"), InlineKeyboardButton("♻️ Reset", callback_data="resset_command")],
+        back_btn(),
+    ])
+    await show_page(callback_query, caption, keyboard)
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_callback_query(filters.regex("thummbnail_command"))
 async def cmd(client, callback_query):
@@ -350,7 +275,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -367,7 +292,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -385,7 +310,7 @@ async def cmd(client, callback_query):
     ])
     await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -478,7 +403,7 @@ async def pdf_thumbnail_button(client, callback_query):
   caption = ("<b>⋅ This Feature is Not Working Yet ⋅</b>")
   await callback_query.message.edit_media(
     InputMediaPhoto(
-        media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+        media=BANNER,
         caption=caption
     ),
     reply_markup=keyboard
@@ -609,7 +534,7 @@ async def pdf_watermark_button(client, callback_query):
   caption = ("<b>⋅ This Feature is Not Working Yet ⋅</b>")
   await callback_query.message.edit_media(
     InputMediaPhoto(
-        media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+        media=BANNER,
         caption=caption
     ),
     reply_markup=keyboard
@@ -746,7 +671,7 @@ async def feature_button(client, callback_query):
   ])
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
     ),
     reply_markup=keyboard
@@ -758,7 +683,7 @@ async def pin_button(client, callback_query):
   caption = f"**Auto Pin 📌 Batch Name :**\n\nAutomatically Pins the Batch Name in Channel or Group, If Starting from the First Link."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -770,7 +695,7 @@ async def watermark_button(client, callback_query):
   caption = f"**Custom Watermark :**\n\nSet Your Own Custom Watermark on Videos for Added Personalization."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -782,7 +707,7 @@ async def restart_button(client, callback_query):
   caption = f"**🔄 Reset Command:**\n\nIf You Want to Reset or Restart Your Bot, Simply Use Command /reset."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -794,7 +719,7 @@ async def pin_button(client, callback_query):
   caption = f"**🖨️ Bot Working Logs:**\n\n◆/logs - Bot Send Working Logs in .txt File."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -806,7 +731,7 @@ async def custom_button(client, callback_query):
   caption = f"**🖋️ Custom File Name:**\n\nSupport for Custom Name before the File Extension.\nAdd name ..when txt is uploading"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -818,7 +743,7 @@ async def titlle_button(client, callback_query):
   caption = f"**Custom Title Feature :**\nAdd and customize titles at the starting\n**NOTE 📍 :** The Titile must enclosed within (Title), Best For appx's .txt file."
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -830,7 +755,7 @@ async def pin_button(client, callback_query):
   caption = f"**📢 Broadcasting Support:**\n\n◆/broadcast - 📢 Broadcast to All Users.\n◆/broadusers - 👁️ To See All Broadcasting User"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -842,7 +767,7 @@ async def editor_button(client, callback_query):
   caption = f"**🤖 Available Commands 🗓️**\n◆/t2t for text to .txt file\n"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -854,7 +779,7 @@ async def y2t_button(client, callback_query):
   caption = f"**YouTube Commands:**\n\n◆/y2t - 🔪 YouTube Playlist → .txt Converter\n◆/ytm - 🎶 YouTube → .mp3 downloader\n\n<blockquote><b>◆YouTube → .mp3 downloader\n01. Send YouTube Playlist.txt file\n02. Send single or multiple YouTube links set\neg.\n`https://www.youtube.com/watch?v=xxxxxx\nhttps://www.youtube.com/watch?v=yyyyyy`</b></blockquote>"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -867,7 +792,7 @@ async def y2t_button(client, callback_query):
   caption = f"**HTML Commands:**\n\n◆/t2h - 🌐 .txt → .html Converter"
   await callback_query.message.edit_media(
     InputMediaPhoto(
-      media="https://i.ibb.co/zTPJFct8/photo-2025-04-25-12-55-01-7497233558289776672.jpg",
+      media=BANNER,
       caption=caption
       ),
       reply_markup=keyboard
@@ -1225,10 +1150,14 @@ async def _run_forever():
     try:
         await idle()
     finally:
+        print("🛑 Stopping bot...", flush=True)
         try:
-            await bot.stop()
+            # stop() can hang on running downloads/background tasks — cap it
+            await asyncio.wait_for(bot.stop(), timeout=5)
         except Exception:
             pass
+        print("👋 Bot stopped.", flush=True)
+        os._exit(0)
 
 
 if __name__ == "__main__":
@@ -1252,4 +1181,9 @@ if __name__ == "__main__":
 
     reset_and_set_commands()
     notify_owner()
-    bot.run(_run_forever())
+    try:
+        bot.run(_run_forever())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        os._exit(0)

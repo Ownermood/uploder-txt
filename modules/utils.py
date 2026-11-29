@@ -131,6 +131,9 @@ async def progress_bar(current, total, reply, start):
 
 # ───────── Download failure diagnosis (reason + fix in simple Hinglish) ─────────
 _FAIL_RULES = [
+    (("encryption format bot support nahi", "unsupported key format", "unsupportedstreamerror"),
+     "🔐 Is lecture ka encryption format bot support nahi karta.",
+     "Ise Graphy / Origin app ke offline download se dekho. Baaki lectures normal chalte rahenge."),
     (("cancelled by user",), "⏹ Tumne khud cancel kiya.", "Dobara start karna ho to phir se select karo."),
     # ── Video ID / lecture ──
     (("contenthashid", "invalid lecture reference", "video id", "videoid", "invalid id", "no video found"),
