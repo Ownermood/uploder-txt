@@ -801,9 +801,18 @@ def register_origin_handlers(bot: Client) -> None:
             except Exception as e:
                 snip = f"ERR: {e}"
             bs = oc.discover_batches()
-            return f"Batches ({len(bs)}):\n" + "\n".join(f"- {b['title']}" for b in bs) + f"\n\n/s/mycourses/get:\n{snip}"
+            dom = ""
+            if bs:
+                try:
+                    th = oc._http_get_bytes(f"{oc.base_url}/s/courses/{bs[0]['id']}/take", headers=hdrs, timeout=15).decode("utf-8", "ignore")
+                    ms = list(re.finditer(r"<div\s+[^>]*class=[\"'][^\"']*\b(courseItem|courseSubItem)\b", th))
+                    dom = f"items={len(ms)}\n" + "\n---\n".join(th[x.start():x.start() + 700] for x in ms[:3])
+                except Exception as e:
+                    dom = f"ERR: {e}"
+            return (f"Batches ({len(bs)}):\n" + "\n".join(f"- {b['title']}" for b in bs)
+                    + f"\n\n/s/mycourses/get:\n{snip[:300]}\n\n/take DOM sample:\n{dom}")
         rep = await asyncio.to_thread(_run)
-        await status.edit_text(rep[:4000])
+        await status.edit_text(rep[:4000], parse_mode=ParseMode.DISABLED)
 
     async def on_origin_callback(client: Client, cq: CallbackQuery) -> None:
         user_id = cq.from_user.id

@@ -714,6 +714,45 @@ class OriginClient:
         return OriginClient._unpad_pkcs7(raw).decode("utf-8", "ignore")
 
     @staticmethod
+    def _dom_item_title(tag: str, chunk: str) -> str:
+        """Best-effort title for one Graphy/Spayee courseItem DOM node."""
+        def _clean(raw: str) -> str:
+            txt = re.sub(r"<[^>]+>", " ", raw or "")
+            return html_lib.unescape(re.sub(r"\s+", " ", txt)).strip()
+
+        junk = {"", "video", "pdf", "lecture", "untitled", "label", "liveclass", "play", "locked", "new"}
+        dur_re = re.compile(r"^\(?\d{1,2}(:\d{2}){1,2}\)?$|^\d+\s*(min|mins|sec|hr|hrs)$", re.I)
+
+        def _ok(t: str) -> bool:
+            return bool(t) and t.lower() not in junk and not dur_re.match(t) and len(t) <= 300
+
+        # 1. attributes on the item tag itself
+        for attr in ("data-title", "data-name", "title", "aria-label", "data-label"):
+            m = re.search(attr + r"""\s*=\s*(["'])(.*?)\1""", tag, re.I | re.S)
+            if m and _ok(_clean(m.group(2))):
+                return _clean(m.group(2))
+        # 2. any element whose class mentions title / name / heading
+        for m in re.finditer(
+            r"""<(\w+)[^>]*class=["'][^"']*(?:title|name|heading|label)[^"']*["'][^>]*>(.*?)</\1>""",
+            chunk, re.I | re.S,
+        ):
+            t = _clean(m.group(2))
+            if _ok(t):
+                return t
+        # 3. same attributes on inner elements (links / spans)
+        for attr in ("data-title", "title", "aria-label"):
+            m = re.search(attr + r"""\s*=\s*(["'])(.*?)\1""", chunk, re.I | re.S)
+            if m and _ok(_clean(m.group(2))):
+                return _clean(m.group(2))
+        # 4. first meaningful visible text in the node
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", chunk, flags=re.I | re.S)
+        for piece in re.split(r"<[^>]+>", body):
+            t = html_lib.unescape(re.sub(r"\s+", " ", piece)).strip()
+            if _ok(t) and len(t) >= 2:
+                return t
+        return ""
+
+    @staticmethod
     def _parse_take_html_outline(
         html_doc: str,
         target_cid: str,
@@ -731,6 +770,7 @@ class OriginClient:
         sections: dict[str, list[dict[str, Any]]] = {}
         cur_section = "General Lectures"
         seen_ids: set[str] = set()
+        sec_counts: dict[str, int] = {}
 
         for idx, m in enumerate(matches):
             tag = m.group(0)
@@ -746,15 +786,7 @@ class OriginClient:
             item_id = id_m.group(1).strip()
             item_type = type_m.group(1).strip().lower()
 
-            title_m = re.search(
-                r"""<div[^>]*class=["'][^"']*\btitle\b[^"']*["'][^>]*>(.*?)</div>""",
-                chunk,
-                re.IGNORECASE | re.DOTALL,
-            )
-            title = ""
-            if title_m:
-                raw_t = re.sub(r"<[^>]+>", " ", title_m.group(1))
-                title = html_lib.unescape(re.sub(r"\s+", " ", raw_t)).strip()
+            title = OriginClient._dom_item_title(tag, chunk)
 
             if item_type == "label":
                 if title:
@@ -769,8 +801,10 @@ class OriginClient:
                 continue
             seen_ids.add(norm_id)
 
-            sec_name = cur_section if kind == "courseSubItem" else "General Lectures"
-            final_title = title or f"Lecture {len(seen_ids)}"
+            sec_name = cur_section
+            sec_counts[sec_name] = sec_counts.get(sec_name, 0) + 1
+            kind_word = "PDF" if item_type == "pdf" else "Lecture"
+            final_title = title or f"{kind_word} {sec_counts[sec_name]}"
             sections.setdefault(sec_name, []).append(
                 {
                     "id": norm_id,
