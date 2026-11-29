@@ -1454,6 +1454,25 @@ class OriginClient:
         if len(f) == 16:
             cands.append(f)
             return cands
+        # Newer Graphy servers return the wrapped key as text: base64 (48 bytes -> 64 chars)
+        # or hex. Decode it first and run the normal unwrap on the raw bytes.
+        txt = f.strip()
+        decoded: list[bytes] = []
+        if len(txt) in (64, 96, 128) and re.fullmatch(rb"[0-9a-fA-F]+", txt):
+            try:
+                decoded.append(bytes.fromhex(txt.decode("ascii")))
+            except ValueError:
+                pass
+        if len(txt) >= 22 and re.fullmatch(rb"[A-Za-z0-9+/=_-]+", txt):
+            try:
+                b = base64.b64decode(txt.replace(b"-", b"+").replace(b"_", b"/") + b"=" * (-len(txt) % 4))
+                if len(b) in (16, 32, 48, 64):
+                    decoded.append(b)
+            except Exception:
+                pass
+        for d in decoded:
+            if d != f:
+                cands.extend(OriginClient._candidate_keys_from_bytes(apk_key, d))
         # 32-char ASCII hex key
         stripped = f.strip()
         if len(stripped) == 32 and re.fullmatch(rb"[0-9a-fA-F]{32}", stripped):
@@ -1612,6 +1631,9 @@ class OriginClient:
                     if matched:
                         break
                 if not matched:
+                    _rk = raw_key_cache.get(seg0_kuri or "", b"")
+                    print(f"[ORIGIN-KEY] no key matched: key_len={len(_rk)} head={_rk[:12]!r} "
+                          f"apk_len={len(apk_key or b'')} seg_len={len(seg0_raw)} cands={len(seg0_cands)}", flush=True)
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
                     verified_key[seg0_kuri or ""] = seg0_cands[0]
                     if len(seg0_raw) % 16 == 0:
