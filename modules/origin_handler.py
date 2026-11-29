@@ -35,6 +35,20 @@ BATCHES_PER_PAGE = 6
 SECTIONS_PER_PAGE = 10
 LECTURES_PER_PAGE = 10
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("MAX_CONCURRENT_JOBS", "6") or "6"))
+
+# Pyrogram get_me() is rate-limited; reuse the bot identity across handlers.
+_BOT_ME_CACHE: dict[int, Any] = {}
+
+
+async def _get_bot_me(client: Client) -> Any:
+    cached = _BOT_ME_CACHE.get(id(client))
+    if cached is not None:
+        return cached
+    me = getattr(client, "me", None)
+    if me is None:
+        me = await client.get_me()
+    _BOT_ME_CACHE[id(client)] = me
+    return me
 WORK_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "origin_tmp")
 SESSION_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "origin_sessions.db")
 
@@ -555,7 +569,7 @@ async def _run_origin_engine(
     req_q = prefs["video_quality"]
     cancel_ev = threading.Event()
     _cancel_events[user_id] = cancel_ev
-    me = await bot.get_me()
+    me = await _get_bot_me(bot)
     bot_username = me.username or "bot"
 
     if total > 1:
@@ -781,7 +795,7 @@ def register_origin_handlers(bot: Client) -> None:
     """Attach all Origin Coaching / Graphy commands & callbacks to the Pyrogram bot."""
 
     async def cmd_origin(client: Client, m: Message) -> None:
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(m.from_user.id, me.username or ""):
             return
         if store.get_active_account(m.from_user.id):
@@ -794,7 +808,7 @@ def register_origin_handlers(bot: Client) -> None:
             )
 
     async def cmd_odebug(client: Client, m: Message) -> None:
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(m.from_user.id, me.username or ""):
             return
         oc = await _get_client(m.from_user.id)
@@ -827,7 +841,7 @@ def register_origin_handlers(bot: Client) -> None:
 
     async def on_origin_callback(client: Client, cq: CallbackQuery) -> None:
         user_id = cq.from_user.id
-        me = await client.get_me()
+        me = await _get_bot_me(client)
         if not _is_auth(user_id, me.username or ""):
             await cq.answer("Not authorized.", show_alert=True)
             return
