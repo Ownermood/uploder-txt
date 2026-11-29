@@ -801,7 +801,8 @@ class OriginClient:
                 continue
             seen_ids.add(norm_id)
 
-            sec_name = cur_section
+            # top-level items (not inside a label/accordion) belong to "General Lectures"
+            sec_name = cur_section if kind == "courseSubItem" else "General Lectures"
             sec_counts[sec_name] = sec_counts.get(sec_name, 0) + 1
             kind_word = "PDF" if item_type == "pdf" else "Lecture"
             final_title = title or f"{kind_word} {sec_counts[sec_name]}"
