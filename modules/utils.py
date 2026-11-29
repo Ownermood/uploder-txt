@@ -131,6 +131,12 @@ async def progress_bar(current, total, reply, start):
 
 # ───────── Download failure diagnosis (reason + fix in simple Hinglish) ─────────
 _FAIL_RULES = [
+    (("invalid credential", "wrong password", "incorrect password", "invalid password", "invalid email", "user not found"),
+     "🙅 Email ya password galat hai.", "Sahi email/password se dobara Login karo (spelling, capital letters check karo)."),
+    (("session expired", "token expired", "jwt", "logged out", "login again", "not logged in"),
+     "⌛ Login session expire ho gaya.", "Logout karke dobara Login karo, phir batch select karo."),
+    (("not enrolled", "no batches", "no course", "not purchased", "access denied"),
+     "📚 Is account me ye batch/course enrolled nahi hai.", "Wahi account use karo jisme batch kharida hai."),
     (("403", "forbidden"), "🔒 Link ka access mana hai (403). Token/signature expire ho gaya.",
      "Naya TXT extract karo ya sahi token daalo, phir dobara try karo."),
     (("401", "unauthorized"), "🔑 Login/Token galat ya expire hai (401).",
@@ -169,7 +175,15 @@ _FAIL_RULES = [
 ]
 
 
-def diagnose_failure(err, url: str = "") -> str:
+_ORIGIN_FIX = {
+    "401": "Origin se Logout karke dobara Login karo (token expire ho gaya).",
+    "403": "Dobara Login karo; phir bhi aaye to ye lecture tumhare account me locked hai.",
+    "404": "Lecture portal se hat gaya ho sakta hai — batch refresh (🔄) karke dobara try karo.",
+    "410": "Link expire hua — 🔄 Retry Failed Tasks dabao, bot naya link le lega.",
+}
+
+
+def diagnose_failure(err, url: str = "", origin: bool = False) -> str:
     """Return a short HTML block: why the download failed and how to fix it."""
     text = f"{err}".lower()
     for keys, reason, fix in _FAIL_RULES:
@@ -178,4 +192,11 @@ def diagnose_failure(err, url: str = "") -> str:
     else:
         reason = "🤔 Reason saaf nahi pata chala."
         fix = "Link browser me khol ke check karo chalta hai ya nahi; chalta ho to dobara try karo, warna naya TXT extract karo."
+    if origin:
+        code = next((c for c in _ORIGIN_FIX if c in reason), None)
+        if code:
+            fix = _ORIGIN_FIX[code]
+        else:
+            fix = fix.replace("naya TXT extract karo", "🔄 Retry Failed Tasks dabao ya dobara Login karo").replace(
+                "Naya TXT extract karo", "🔄 Retry Failed Tasks dabao ya dobara Login karo")
     return f"\n\n<b>📌 Kyu fail hua:</b> {reason}\n<b>✅ Kya karein:</b> {fix}"

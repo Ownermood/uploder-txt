@@ -29,6 +29,7 @@ from topic_handler import (
     send_video_with_fallback,
 )
 from vars import CREDIT, CREDIT_LINK, OWNER
+from utils import diagnose_failure
 
 DIV = "━━━━━━━━━━━━━━━━━━━━"
 BATCHES_PER_PAGE = 6
@@ -462,7 +463,8 @@ async def _show_batches(bot: Client, user_id: int, target_msg: Message, force_re
     except Exception as exc:
         await _safe_edit(
             target_msg,
-            f"❌ Failed to load batches: {exc}",
+            f"❌ Failed to load batches: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True),
+            parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Retry", callback_data="og_refresh_batches")]]),
         )
 
@@ -504,7 +506,8 @@ async def _show_dashboard(bot: Client, user_id: int, target_msg: Message, force_
     except Exception as exc:
         await _safe_edit(
             target_msg,
-            f"❌ Failed to load batch: {exc}",
+            f"❌ Failed to load batch: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True),
+            parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Batches", callback_data="og_batches")]]),
         )
 
@@ -653,7 +656,7 @@ async def _run_origin_engine(
                     stats["failed"] += 1
                     failed_items.append((sec_name, lec))
                 try:
-                    await status_msg.edit_text(f"❌ {title}\nFailed: {exc}")
+                    await status_msg.edit_text(f"❌ {html.escape(title)}\nFailed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True), parse_mode=ParseMode.HTML)
                 except Exception:
                     pass
             finally:
@@ -758,7 +761,8 @@ async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain:
     except Exception as exc:
         await bot.send_message(
             chat_id,
-            f"❌ Login Failed: {exc}",
+            f"❌ Login Failed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True),
+            parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔄 Retry Login", callback_data="og_login_origin")],
                 [InlineKeyboardButton("🏠 Main Menu", callback_data="back_to_main_menu")],
