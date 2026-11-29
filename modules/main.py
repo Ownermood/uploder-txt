@@ -886,7 +886,7 @@ GUIDE_TEXT = (
     "'Enter Working Token' puchega, tab do. Nahi hai to /d bhejo.\n"
     "<b>🟣 Origin</b> → /origin bhejo, apna email-password do. Token bot khud le leta hai.\n"
     "<b>🚀 Saare batches A-Z</b> → /origin → '🚀 Saare Batches A-Z' button (sirf naye upload honge).\n"
-    "<b>🤖 Auto mode</b> → <code>/oauto on 3</code> = har 3 ghante naye lecture khud upload + Owner ko report. Band: /oauto off\n"
+    "<b>🤖 Auto mode</b> → <code>/oauto on</code> = har 24 ghante naye lecture khud upload + Owner ko report. Band: /oauto off\n"
     "<b>🍪 YouTube cookies</b> → /getcookies se dekho, /cookies se nayi upload karo.\n"
     "<b>🆔 Chat/Group ID</b> → Group me /id bhejo.\n"
     "<b>📊 Status</b> → /status, logs → /logs, rokna → /stop.\n\n"

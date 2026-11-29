@@ -787,7 +787,7 @@ with store._lock:
         );
         CREATE TABLE IF NOT EXISTS origin_auto (
             user_id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL DEFAULT 0,
-            hours REAL NOT NULL DEFAULT 3, enabled INTEGER NOT NULL DEFAULT 0, last_run INTEGER NOT NULL DEFAULT 0
+            hours REAL NOT NULL DEFAULT 24, enabled INTEGER NOT NULL DEFAULT 0, last_run INTEGER NOT NULL DEFAULT 0
         );
         """
     )
@@ -816,7 +816,7 @@ def auto_get(user_id: int) -> Optional[dict[str, Any]]:
 
 
 def auto_set(user_id: int, **kw: Any) -> None:
-    cur = auto_get(user_id) or {"user_id": user_id, "chat_id": 0, "hours": 3, "enabled": 0, "last_run": 0}
+    cur = auto_get(user_id) or {"user_id": user_id, "chat_id": 0, "hours": 24, "enabled": 0, "last_run": 0}
     cur.update({k: v for k, v in kw.items() if v is not None})
     with store._lock:
         store._conn.execute(
@@ -971,7 +971,7 @@ def register_origin_handlers(bot: Client) -> None:
             if not store.get_active_account(uid):
                 await m.reply_text("Pehle /origin se login karo.")
                 return
-            hours = 3.0
+            hours = 24.0
             if len(args) > 1:
                 try:
                     hours = max(0.5, float(args[1]))
@@ -1000,8 +1000,8 @@ def register_origin_handlers(bot: Client) -> None:
             await m.reply_text(f"🤖 Auto: ON | Har {a['hours']:g} ghante | Upload: {a['chat_id']} | Last check: {last}")
         else:
             await m.reply_text(
-                "🤖 Auto: OFF\n\n<b>Use:</b>\n<code>/oauto on 3</code> → har 3 ghante naye lecture upload\n"
-                "<code>/oauto on 3 all</code> → purane bhi sab upload + aage naye\n<code>/oauto off</code> → band\n\n"
+                "🤖 Auto: OFF\n\n<b>Use:</b>\n<code>/oauto on</code> → har 24 ghante naye lecture upload (ya <code>/oauto on 12</code> = 12 ghante)\n"
+                "<code>/oauto on 24 all</code> → purane bhi sab upload + aage naye\n<code>/oauto off</code> → band\n\n"
                 "Upload Origin Settings wale saved GC me hoga (nahi hai to isi chat me).",
                 parse_mode=ParseMode.HTML,
             )
