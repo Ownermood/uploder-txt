@@ -127,3 +127,55 @@ async def progress_bar(current, total, reply, start):
     except Exception:
         pass
 
+
+
+# ───────── Download failure diagnosis (reason + fix in simple Hinglish) ─────────
+_FAIL_RULES = [
+    (("403", "forbidden"), "🔒 Link ka access mana hai (403). Token/signature expire ho gaya.",
+     "Naya TXT extract karo ya sahi token daalo, phir dobara try karo."),
+    (("401", "unauthorized"), "🔑 Login/Token galat ya expire hai (401).",
+     "/token se naya token set karo ya app me dobara login karke extract karo."),
+    (("404", "not found"), "❓ Video server par nahi mili (404). Link galat/delete ho gaya.",
+     "TXT me link check karo; naya batch extract karo."),
+    (("410", "expired", "signature"), "⌛ Link expire ho chuka hai.",
+     "Link time-limited tha — fresh TXT extract karke turant upload karo."),
+    (("429", "too many requests", "rate limit"), "🚦 Server ne bahut requests ki wajah se rok diya (429).",
+     "5-10 minute ruk ke dobara try karo, ya ek saath kam links bhejo."),
+    (("500", "502", "503", "504", "bad gateway", "service unavailable"), "🛠 Video server abhi down hai.",
+     "Thodi der baad dobara try karo."),
+    (("timed out", "timeout", "read timed"), "🐢 Server ne time par jawab nahi diya (timeout).",
+     "Internet/server slow hai — dobara try karo ya kam quality (480p/360p) chuno."),
+    (("name resolution", "getaddrinfo", "dns", "connection refused", "connection reset", "network is unreachable"),
+     "🌐 Network/DNS problem — server se connect nahi ho paya.",
+     "Internet check karo, VPS/Termux restart karo, phir try karo."),
+    (("no space", "errno 28"), "💾 Storage full hai.",
+     "Purani files delete karo (downloads folder saaf karo), phir try karo."),
+    (("0 bytes", "moov atom", "invalid data", "corrupt"), "📦 File adhoori/kharab download hui.",
+     "Dobara try karo; baar baar ho to link encrypted/DRM ho sakta hai — sahi key wala TXT use karo."),
+    (("drm", "widevine", "invalid key", "no key", "decrypt", "mp4decrypt"), "🔐 Video DRM/encrypted hai, key nahi mili ya galat hai.",
+     "Key ke saath link do (url*key format) ya proper extractor se naya TXT nikalo."),
+    (("m3u8 file nahi", "m3u8"), "📄 Playlist (m3u8) nahi mili.",
+     "Link expire/galat hai — naya TXT extract karo."),
+    (("requested format", "format is not available"), "🎞 Chuni hui quality available nahi hai.",
+     "Doosri quality (720/480/360) select karke dobara bhejo."),
+    (("sign in to confirm", "cookies"), "🍪 YouTube cookies chahiye / expire ho gayi.",
+     "/cookies se fresh YouTube cookies upload karo."),
+    (("private video", "video unavailable", "has been removed"), "🚫 Video private ya hata di gayi hai.",
+     "Ye video download nahi ho sakti — skip karo."),
+    (("ffmpeg",), "⚙️ FFmpeg video jodne/convert karne me fail hua.",
+     "Dobara try karo; server par ffmpeg install hona chahiye."),
+    (("api failure", "golden eagle", "contenthashid", "no url in response", "sign"), "🔏 Classplus/API link sign nahi ho paya.",
+     "Token check/update karo (/token) aur thodi der baad dobara try karo."),
+]
+
+
+def diagnose_failure(err, url: str = "") -> str:
+    """Return a short HTML block: why the download failed and how to fix it."""
+    text = f"{err}".lower()
+    for keys, reason, fix in _FAIL_RULES:
+        if any(k in text for k in keys):
+            break
+    else:
+        reason = "🤔 Reason saaf nahi pata chala."
+        fix = "Link browser me khol ke check karo chalta hai ya nahi; chalta ho to dobara try karo, warna naya TXT extract karo."
+    return f"\n\n<b>📌 Kyu fail hua:</b> {reason}\n<b>✅ Kya karein:</b> {fix}"

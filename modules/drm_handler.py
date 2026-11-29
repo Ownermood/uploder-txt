@@ -29,7 +29,7 @@ from db import db
 from broadcast import broadcast_handler, broadusers_handler
 from text_handler import text_to_txt
 from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
-from utils import progress_bar
+from utils import progress_bar, diagnose_failure
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, cookies_file_path
 from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
 from aiohttp import ClientSession
@@ -231,7 +231,7 @@ async def drm_handler(bot: Client, m: Message):
                 return (True, 1, 0)  # success, count+1, failed+0
                 
             except Exception as e:
-                error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count_val).zfill(3)} {name1_val}`\n**Url** =>> {url_val}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count_val).zfill(3)} {name1_val}`\n**Url** =>> {url_val}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url_val)}', disable_web_page_preview=True)
                 error_messages.append(error_msg)
                 
                 if attempt == 3:  # Last attempt failed
@@ -1308,7 +1308,7 @@ async def drm_handler(bot: Client, m: Message):
                         if prog:
                             try: await prog.delete(True)
                             except: pass
-                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                         count += 1
                         failed_count += 1
                         continue
@@ -1335,7 +1335,7 @@ async def drm_handler(bot: Client, m: Message):
                         if prog:
                             try: await prog.delete(True)
                             except: pass
-                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed (Enc)**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed (Enc)**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                         count += 1
                         failed_count += 1
                         continue
@@ -1362,7 +1362,7 @@ async def drm_handler(bot: Client, m: Message):
                         if prog:
                             try: await prog.delete(True)
                             except: pass
-                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                        await bot.send_message(channel_id, f'⚠️**PDF Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                         count += 1
                         failed_count += 1
                         continue
@@ -1427,7 +1427,7 @@ async def drm_handler(bot: Client, m: Message):
                             if prog:
                                 try: await prog.delete(True)
                                 except: pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             if attempt == 3:
                                 if retry_msg:
                                     try: await retry_msg.delete(True)
@@ -1504,7 +1504,7 @@ async def drm_handler(bot: Client, m: Message):
                                 import shutil
                                 shutil.rmtree(f"appx_zip_{count}", ignore_errors=True)
                             except: pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**ZIP Processing Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**ZIP Processing Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             if attempt == 3:
                                 if retry_msg:
                                     try: await retry_msg.delete(True)
@@ -1568,7 +1568,7 @@ async def drm_handler(bot: Client, m: Message):
                             if prog:
                                 try: await prog.delete(True)
                                 except: pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**HLS Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**HLS Download Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             if attempt == 3:
                                 if retry_msg:
                                     try: await retry_msg.delete(True)
@@ -1878,7 +1878,7 @@ async def drm_handler(bot: Client, m: Message):
                                 except:
                                     pass
 
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             
                             if attempt == 3:  # Last attempt failed
                                 # Clean up retry msg, keep only success/fail
@@ -1988,7 +1988,7 @@ async def drm_handler(bot: Client, m: Message):
                                     await prog1.delete(True)
                                 except:
                                     pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             
                             if attempt == 3:  # Last attempt failed
                                 # Clean up retry msg, keep only success/fail
@@ -2106,7 +2106,7 @@ async def drm_handler(bot: Client, m: Message):
                                     await prog1.delete(True)
                                 except:
                                     pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             
                             if attempt == 3:  # Last attempt failed
                                 # Clean up retry msg, keep only success/fail
@@ -2207,7 +2207,7 @@ async def drm_handler(bot: Client, m: Message):
                                     await prog1.delete(True)
                                 except:
                                     pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             
                             if attempt == 3:  # Last attempt failed
                                 # Clean up retry msg, keep only success/fail
@@ -2346,7 +2346,7 @@ async def drm_handler(bot: Client, m: Message):
                                     await prog1.delete(True)
                                 except:
                                     pass
-                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                            current_error_msg = await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                             
                             if attempt == 3:  # Last attempt failed
                                 # Clean up retry msg, keep only success/fail
@@ -2364,7 +2364,7 @@ async def drm_handler(bot: Client, m: Message):
                         continue
                 
             except Exception as e:
-                await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>', disable_web_page_preview=True)
+                await bot.send_message(channel_id, f'⚠️**Downloading Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
                 count += 1
                 failed_count += 1
                 continue
