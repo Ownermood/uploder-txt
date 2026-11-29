@@ -1660,8 +1660,7 @@ class OriginClient:
                     print(f"[ORIGIN-KEY] unsupported key format, skipping: key_len={len(_rk)} head={_rk[:12]!r} "
                           f"apk_len={len(apk_key or b'')} seg_len={len(seg0_raw)} cands={len(seg0_cands)}", flush=True)
                     raise UnsupportedStreamError(
-                        "Is video ka encryption format bot support nahi karta.\n"
-                        "Isko Graphy / Origin app ke offline download se dekho."
+                        f"Unsupported key format (portal key {len(_rk)} bytes, bot ko 16 bytes chahiye)"
                     )
                     # Keep primary candidate as best-effort (will trigger direct FFmpeg/yt-dlp fallback if invalid)
                     verified_key[seg0_kuri or ""] = seg0_cands[0]
