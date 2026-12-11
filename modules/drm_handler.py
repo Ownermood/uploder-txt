@@ -29,7 +29,8 @@ from db import db
 from broadcast import broadcast_handler, broadusers_handler
 from text_handler import text_to_txt
 from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
-from utils import progress_bar, diagnose_failure
+from utils import progress_bar, diagnose_failure, shell_safe_url, shell_safe_name
+import ui
 from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, cookies_file_path
 from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
 from aiohttp import ClientSession
@@ -186,6 +187,96 @@ async def download_youtube(url, ytf, name, cookies=None):
     except Exception as e:
         print(f"Error during YouTube download: {e}")
         return None
+_QUALITY_RES = {"144": "256x144", "240": "426x240", "360": "640x360",
+                "480": "854x480", "720": "1280x720", "1080": "1920x1080"}
+
+
+def _setup_text(total, counts, st):
+    stats = " • ".join(f"{k} {v}" for k, v in counts.items() if v)
+    dest = "This chat" if st["channel"] == st["chat"] else f"<code>{st['channel']}</code>"
+    token = "Set ✓" if st["token"] != "/d" else "Not set"
+    return (
+        f"<b>📦 TXT ready — {total} links</b>\n"
+        f"<blockquote>{stats or 'Links found'}</blockquote>\n"
+        f"▶️ <b>Start from:</b> {st['start']}\n"
+        f"🏷 <b>Batch:</b> {st['batch']}\n"
+        f"🔑 <b>Token:</b> {token}\n"
+        f"📤 <b>Send to:</b> {dest}\n"
+        f"📂 <b>Topic wise:</b> {'On' if st['topic'] else 'Off'}   "
+        f"📌 <b>Pin topics:</b> {'On' if st['pin'] else 'Off'}\n\n"
+        f"<i>Tap ✅ Start, or change anything first. Starts by itself in 2 min.</i>"
+    )
+
+
+def _setup_keyboard(st):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("▶️ Start from", callback_data="tx|from"), InlineKeyboardButton("🏷 Batch name", callback_data="tx|name")],
+        [InlineKeyboardButton("🔑 Token", callback_data="tx|token"), InlineKeyboardButton("📤 Channel", callback_data="tx|chan")],
+        [InlineKeyboardButton(f"📂 Topic: {'On' if st['topic'] else 'Off'}", callback_data="tx|topic"),
+         InlineKeyboardButton(f"📌 Pin: {'On' if st['pin'] else 'Off'}", callback_data="tx|pin")],
+        [InlineKeyboardButton("✅ Start", callback_data="tx|go"), InlineKeyboardButton("❌ Cancel", callback_data="tx|cancel")],
+    ])
+
+
+async def txt_setup_card(bot, m, total, default_name, counts):
+    """One card with buttons instead of six typed questions.
+    Returns the chosen options, or None if the user cancelled."""
+    user_id = m.from_user.id
+    st = {"start": 1, "batch": default_name, "token": "/d", "topic": False, "pin": False,
+          "channel": m.chat.id, "chat": m.chat.id}
+    card = await m.reply_text(_setup_text(total, counts, st), reply_markup=_setup_keyboard(st))
+    back = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="tx|back")]])
+    note = ""
+    while True:
+        cq = await ui.wait_button(bot, card, user_id, timeout=120)
+        action = cq.data.split("|", 1)[1] if cq and cq.data else "go"
+        if action == "go":
+            await card.delete()
+            return st
+        if action == "cancel":
+            await card.edit_text("❌ Upload cancelled.")
+            return None
+        if action == "topic":
+            st["topic"] = not st["topic"]
+        elif action == "pin":
+            st["pin"] = not st["pin"]
+        elif action in ("from", "name", "token", "chan"):
+            prompts = {
+                "from": f"<b>▶️ Start from which link?</b>\nSend a number from 1 to {total}.",
+                "name": "<b>🏷 Send the batch name.</b>",
+                "token": "<b>🔑 Send your PW / CP / CW working token</b> (used for MPD links).\nSend <code>/d</code> to clear it.",
+                "chan": ("<b>📤 Send the channel or group ID</b> (like <code>-100…</code>).\n"
+                         "Make me admin there first. Send /id inside it to get the ID.\n"
+                         "Send <code>/d</code> to upload here."),
+            }
+            await card.edit_text(prompts[action], reply_markup=back)
+            kind, got = await ui.wait_input(bot, card, user_id, timeout=90)
+            text = (got.text or "").strip() if kind == "text" and got else ""
+            note = ""
+            if text:
+                if action == "from":
+                    if text.isdigit() and 1 <= int(text) <= total:
+                        st["start"] = int(text)
+                    else:
+                        note = f"⚠️ Number must be 1 to {total}."
+                elif action == "name":
+                    st["batch"] = text[:100]
+                elif action == "token":
+                    st["token"] = "/d" if text.lower() == "/d" else text
+                elif action == "chan":
+                    if text.lower() == "/d":
+                        st["channel"] = m.chat.id
+                    else:
+                        target = int(text) if text.lstrip("-").isdigit() else text
+                        try:
+                            chat = await bot.get_chat(target)
+                            st["channel"] = chat.id
+                        except Exception:
+                            note = "⚠️ I can't open that chat. Add me as admin there and check the ID."
+        await card.edit_text((note + "\n\n" if note else "") + _setup_text(total, counts, st),
+                             reply_markup=_setup_keyboard(st))
+
+
 async def drm_handler(bot: Client, m: Message):
     globals.processing_request = True
     globals.cancel_requested = False
@@ -247,30 +338,36 @@ async def drm_handler(bot: Client, m: Message):
         
         return (False, 1, 1)  # Should never reach here
 
-    user_id = m.from_user.id
-    if m.document and m.document.file_name.endswith('.txt'):
-        x = await m.download()
-        await bot.send_document(OWNER, x)
-        await m.delete(True)
-        file_name, ext = os.path.splitext(os.path.basename(x))  # Extract filename & extension
-        path = f"./downloads/{m.chat.id}"
-        with open(x, "r") as f:
-            content = f.read()
-        lines = content.split("\n")
-        os.remove(x)
-    elif m.text and "://" in m.text:
-        lines = [m.text]
-    else:
+    is_txt = bool(m.document and (m.document.file_name or "").lower().endswith('.txt'))
+    if not is_txt and not (m.text and "://" in m.text):
         return
 
-    if m.document:
+    # Check Premium BEFORE downloading the file (old code downloaded it and sent it to the owner first).
+    if is_txt:
         bot_username = (await bot.get_me()).username
-        if not db.is_user_authorized(m.chat.id, bot_username):
+        if not (db.is_admin(m.chat.id) or db.is_user_authorized(m.chat.id, bot_username)):
             print(f"User ID not authorized", m.chat.id)
             await bot.send_message(m.chat.id, f"<blockquote>__**Oopss! You are not a Premium member\nPLEASE /upgrade YOUR PLAN\nSend me your user id for authorization\nYour User id**__ - `{m.chat.id}`</blockquote>\n")
             return
 
+    if is_txt:
+        x = await m.download()
+        try:
+            await bot.send_document(OWNER, x)
+        except Exception:
+            pass
+        await m.delete(True)
+        file_name, ext = os.path.splitext(os.path.basename(x))  # Extract filename & extension
+        path = f"./downloads/{m.chat.id}"
+        with open(x, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+        lines = content.splitlines()
+        os.remove(x)
+    else:
+        lines = [m.text]
+
     autotopic_mode = False
+    pin_topic_mode = False
     pdf_count = 0
     img_count = 0
     v2_count = 0
@@ -310,84 +407,20 @@ async def drm_handler(bot: Client, m: Message):
         return
 
     if m.document:
-        editable = await m.reply_text(f"** Total 🔗 Links Found are {len(links)}\n"
-               f"<blockquote>\n"
-               f"📁 PDF : {pdf_count}  🖼️ IMG : {img_count}  🛡️ V2 : {v2_count} \n"
-               f"🧩 ZIP : {zip_count}  🔏 DRM : {drm_count}  🎧 M3U8 : {m3u8_count}\n"
-               f"📦 MPD : {mpd_count}  📺 YT : {yt_count}\n"
-               f"🌟 OTHER : {other_count}\n"
-               f"</blockquote>\n"
-               f"Send From Where You Want to download Initial Is <b>1</b>")
-        try:
-            input0: Message = await bot.listen(editable.chat.id, timeout=20)
-            raw_text = input0.text
-            await input0.delete(True)
-        except asyncio.TimeoutError:
-            raw_text = '1'
-    
-        if int(raw_text) > len(links) :
-            await editable.edit(f"**🔹Enter number in range of Index (01-{len(links)})**")
-            processing_request = False  # Reset the processing flag
-            await m.reply_text("**🔹Exiting Task......  **")
+        setup = await txt_setup_card(
+            bot, m, len(links), file_name.replace('_', ' '),
+            {"PDF": pdf_count, "IMG": img_count, "V2": v2_count, "ZIP": zip_count, "DRM": drm_count,
+             "M3U8": m3u8_count, "MPD": mpd_count, "YT": yt_count, "OTHER": other_count},
+        )
+        if setup is None:
             return
-
-        await editable.edit(f"**Enter Batch Name or send /d**")
-        try:
-            input1: Message = await bot.listen(editable.chat.id, timeout=20)
-            raw_text0 = input1.text
-            await input1.delete(True)
-        except asyncio.TimeoutError:
-            raw_text0 = '/d'
-      
-        if raw_text0 == '/d':
-            b_name = file_name.replace('_', ' ')
-        else:
-            b_name = raw_text0
-        await editable.edit("**🔹Enter __PW/CP/CW__ Working Token For 𝐌𝐏𝐃 𝐔𝐑𝐋 or send /d**")
-        try:
-            input4: Message = await bot.listen(editable.chat.id, timeout=30)
-            raw_text4 = input4.text
-            await input4.delete(True)
-        except asyncio.TimeoutError:
-            raw_text4 = '/d'
-
-        # --- AUTOTOPIC FEATURE ---
-        await editable.edit("**Do you want to upload Topic Wise?\nSend /yes or /d**\n\n<blockquote><i>⚠️ Warning:- You must make the bot admin and give manage topics permission in the Group/Channel.</i></blockquote>")
-        try:
-            input_topic: Message = await bot.listen(editable.chat.id, timeout=30)
-            raw_topic = input_topic.text
-            await input_topic.delete(True)
-        except asyncio.TimeoutError:
-            raw_topic = '/d'
-        
-        autotopic_mode = True if "/yes" in raw_topic.lower() else False
-        # -------------------------
-
-        # --- TOPIC PINNING FEATURE ---
-        await editable.edit("**Do you want to pin topics if yes send /y or /d**\n\n<blockquote><i>If enabled, the bot will send the topic name as text and pin it before uploading its files.</i></blockquote>")
-        try:
-            input_pin: Message = await bot.listen(editable.chat.id, timeout=30)
-            raw_pin = input_pin.text
-            await input_pin.delete(True)
-        except asyncio.TimeoutError:
-            raw_pin = '/d'
-        
-        pin_topic_mode = True if "/y" in raw_pin.lower() else False
-        # -----------------------------
-
-        await editable.edit("__**⚠️Provide the Channel ID or send /d__\n\n<blockquote><i>🔹 Make me an admin to upload.\n🔸Send /id in your channel to get the Channel ID.\n\nExample: Channel ID = -100XXXXXXXXXXX</i></blockquote>\n**")
-        try:
-            input7: Message = await bot.listen(editable.chat.id, timeout=20)
-            raw_text7 = input7.text
-            await input7.delete(True)
-        except asyncio.TimeoutError:
-            raw_text7 = '/d'
-
-        if "/d" in raw_text7:
-            channel_id = m.chat.id
-        else:
-            channel_id = raw_text7    
-        await editable.delete()
+        raw_text = str(setup["start"])
+        b_name = setup["batch"]
+        raw_text4 = setup["token"]
+        autotopic_mode = setup["topic"]
+        pin_topic_mode = setup["pin"]
+        channel_id = setup["channel"]
+        raw_text7 = "/d" if channel_id == m.chat.id else str(channel_id)
 
     elif m.text:
         raw_text4 = '/d'
@@ -399,40 +432,50 @@ async def drm_handler(bot: Client, m: Message):
             b_name = '**Link Input**'
             await m.delete()
         else:
-            editable = await m.reply_text(f"╭━━━━❰ᴇɴᴛᴇʀ ʀᴇꜱᴏʟᴜᴛɪᴏɴ❱━━➣ \n┣━━⪼ send `144`  for 144p\n┣━━⪼ send `240`  for 240p\n┣━━⪼ send `360`  for 360p\n┣━━⪼ send `480`  for 480p\n┣━━⪼ send `720`  for 720p\n┣━━⪼ send `1080` for 1080p\n╰━━⌈⚡[🦋`{CREDIT}`🦋]⚡⌋━━➣ ")
-            input2: Message = await bot.listen(chat_id=editable.chat.id, filters=filters.text & filters.user(m.from_user.id))
-            raw_text2 = input2.text
+            # One tap quality picker (old flow: type a number with no time limit)
+            q_keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(f"{q}p" + (" ✓" if q == raw_text2 else ""), callback_data=f"tq|{q}") for q in pair]
+                for pair in (("144", "240"), ("360", "480"), ("720", "1080"))
+            ] + [[InlineKeyboardButton("❌ Cancel", callback_data="tq|cancel")]])
+            editable = await m.reply_text(
+                f"<b>🎞 Pick video quality</b>\n<i>Default: {raw_text2}p (used if you don't pick in 60s)</i>",
+                reply_markup=q_keyboard,
+            )
+            cq = await ui.wait_button(bot, editable, m.from_user.id, timeout=60)
+            pick = (cq.data.split("|", 1)[1] if cq and cq.data else raw_text2)
+            if pick == "cancel":
+                await editable.edit_text("❌ Cancelled.")
+                return
+            if pick not in _QUALITY_RES:
+                pick = raw_text2 if raw_text2 in _QUALITY_RES else "480"
+            raw_text2 = pick
             quality = f"{raw_text2}p"
-            await m.delete()
-            await input2.delete(True)
+            res = _QUALITY_RES[raw_text2]
             try:
-                if raw_text2 == "144":
-                    res = "256x144"
-                elif raw_text2 == "240":
-                    res = "426x240"
-                elif raw_text2 == "360":
-                    res = "640x360"
-                elif raw_text2 == "480":
-                    res = "854x480"
-                elif raw_text2 == "720":
-                    res = "1280x720"
-                elif raw_text2 == "1080":
-                    res = "1920x1080"
-                else:
-                    res = "UN"
+                await m.delete()
             except Exception:
-                    res = "UN"
+                pass
             raw_text = '1'
             raw_text7 = '/d'
             channel_id = m.chat.id
             b_name = '**Link Input**'
             await editable.delete()
         
+
     if thumb.startswith("http://") or thumb.startswith("https://"):
-        getstatusoutput(f"wget '{thumb}' -O 'thumb.jpg'")
-        thumb = "thumb.jpg"
-    else:
-        thumb = thumb
+        # Download in Python (no shell), one file per chat so parallel tasks don't clash.
+        thumb_file = f"thumb_{m.chat.id}.jpg"
+        try:
+            def _get_thumb():
+                r = requests.get(thumb, timeout=30)
+                r.raise_for_status()
+                with open(thumb_file, "wb") as fh:
+                    fh.write(r.content)
+            await asyncio.to_thread(_get_thumb)
+            thumb = thumb_file
+        except Exception as e:
+            print(f"Thumbnail download failed, using auto thumbnail: {e}")
+            thumb = "/d"
 
     try:
         if m.document and raw_text == "1":
@@ -704,6 +747,15 @@ async def drm_handler(bot: Client, m: Message):
             if len(name1) > 60:
                 name1 = name1[:60]
 
+            # Titles and links come from user TXT files; keep them shell-safe.
+            name1 = shell_safe_name(name1) or f"Untitled_{int(time.time())}_{str(count).zfill(3)}"
+            # "File name end" setting (was read but never applied)
+            if endfilename and endfilename != "/d":
+                _end = shell_safe_name(endfilename)
+                if _end and not name1.endswith(_end):
+                    name1 = f"{name1} {_end}"
+            url = shell_safe_url(url)
+            link0 = shell_safe_url(link0)
             name = name1
             # GLOBAL FIX — now namef is always defined
             namef = name1

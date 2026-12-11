@@ -23,6 +23,24 @@
 
 ---
 
+## 📱 Run on Termux (phone)
+
+```bash
+pkg update -y && pkg install -y python git ffmpeg aria2 clang
+git clone https://github.com/Ownermood/uploder-txt && cd uploder-txt
+pip install -r sainibots.txt
+cp .env.example .env && nano .env      # fill API_ID, API_HASH, BOT_TOKEN (MONGO_URL optional)
+python3 modules/main.py
+```
+
+- Only `API_ID`, `API_HASH`, `BOT_TOKEN` are required. If one is missing or wrong, the bot prints exactly which one and stops.
+- No `MONGO_URL`? The bot saves users and settings in `local_bot_db.json` on the phone.
+- On a phone, set `DOWNLOAD_WORKERS=8` and `MAX_CONCURRENT_JOBS=2` in `.env` so it doesn't overheat or run out of memory.
+- DRM videos also need `mp4decrypt` (Bento4) on PATH; everything else works without it.
+- Update later: `git pull && pip install -r sainibots.txt`.
+
+---
+
 ## 🚀 Deployment Process
 
 🎬 **Watch Full Deployment Tutorial:**  
@@ -30,7 +48,7 @@
 
 ### Step-by-Step:
 1. **Fork** the Repository  
-2. **Edit `vars.py`** — Fill in your `API_ID` and `API_HASH`  
+2. **Set environment variables** — copy `.env.example` to `.env` (or set them on your host). Only `API_ID`, `API_HASH`, `BOT_TOKEN` are required.  
 3. **Edit `README.md`** — Change the deploy button links to point to your own fork  
 4. Choose any platform and **Deploy** directly using the buttons below:
 

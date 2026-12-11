@@ -15,7 +15,7 @@ from math import ceil
 import math
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from utils import progress_bar
+from utils import progress_bar, safe_keys, shell_safe_url, shell_safe_name
 from pyrogram import Client, filters
 from pyrogram.types import Message
 from io import BytesIO
@@ -203,6 +203,9 @@ async def _run_shell_capture(cmd: str):
 
 async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name, quality="720"):
     try:
+        keys_string = safe_keys(keys_string)
+        mpd_url = shell_safe_url(mpd_url)
+        output_name = shell_safe_name(output_name) or "video"
         output_path = Path(output_path)
         output_path.mkdir(parents=True, exist_ok=True)
 
@@ -911,12 +914,17 @@ async def send_vid(
             await reply.edit(f"**🎨 Applying Watermark...**\n<blockquote>**{name}**</blockquote>")
             
             try:
+                # Pass the text through a file: no shell/ffmpeg escaping problems
+                # (quotes, colons or $( ) in the watermark text can't break the command).
+                wm_textfile = f"{w_filename}.wm.txt"
+                with open(wm_textfile, "w", encoding="utf-8") as _wf:
+                    _wf.write(str(vidwatermark))
                 # Check if font file exists
                 if not os.path.exists(font_path):
                     print(f"⚠️ Font file not found: {font_path}, using default font")
                     watermark_cmd = (
                         f'ffmpeg -y -i "{filename}" -vf '
-                        f'"drawtext=text=\'{vidwatermark}\':'
+                        f'"drawtext=textfile=\'{wm_textfile}\':'
                         f'fontcolor=white@0.3:fontsize=h/6:'
                         f'x=(w-text_w)/2:y=(h-text_h)/2" '
                         f'-codec:a copy "{w_filename}"'
@@ -924,7 +932,7 @@ async def send_vid(
                 else:
                     watermark_cmd = (
                         f'ffmpeg -y -i "{filename}" -vf '
-                        f'"drawtext=fontfile={font_path}:text=\'{vidwatermark}\':'
+                        f'"drawtext=fontfile={font_path}:textfile=\'{wm_textfile}\':'
                         f'fontcolor=white@0.3:fontsize=h/6:'
                         f'x=(w-text_w)/2:y=(h-text_h)/2" '
                         f'-codec:a copy "{w_filename}"'
@@ -932,6 +940,10 @@ async def send_vid(
                 
                 print(f"🎨 Applying watermark: {vidwatermark}")
                 await run_cmd(watermark_cmd)
+                try:
+                    os.remove(wm_textfile)
+                except OSError:
+                    pass
                 
                 # Check if watermarked file was created successfully
                 if not os.path.exists(w_filename) or os.path.getsize(w_filename) == 0:
@@ -1095,6 +1107,13 @@ async def send_vid(
             await reply1.delete(True)
         except:
             pass
+        # Remove the source and the watermarked copy so the disk doesn't fill up.
+        for _f in {filename, locals().get("w_filename") or filename}:
+            try:
+                if os.path.isfile(_f):
+                    os.remove(_f)
+            except OSError:
+                pass
         try:
             os.remove(f"{filename}.jpg")
         except:

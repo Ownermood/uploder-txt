@@ -1,3 +1,4 @@
+import re
 import random
 import time
 import math
@@ -85,6 +86,40 @@ def hrt(seconds, precision=0):
     return " ".join(pieces[:precision])  
 
 timer = Timer()
+
+# ── Shell safety ──────────────────────────────────────────────────────────────
+# Download commands are built as shell strings with "..." quoting. Inside double
+# quotes the shell still expands $( ), backticks and \, and a " ends the quote,
+# so a crafted link or title in a TXT could run commands on the host.
+_SHELL_URL_ESCAPES = {'"': "%22", "`": "%60", "$": "%24", "\\": "%5C"}
+_SHELL_NAME_BAD = str.maketrans("", "", '"`$\\\'!;&<>\r\n')
+
+def shell_safe_url(url: str) -> str:
+    """Percent-encode the characters that can break out of a "quoted" shell arg."""
+    if not url:
+        return url
+    url = "".join(url.split())  # links never contain whitespace
+    for ch, rep in _SHELL_URL_ESCAPES.items():
+        url = url.replace(ch, rep)
+    return url
+
+_KEY_PAIR = re.compile(r"^[0-9A-Za-z]+:[0-9A-Za-z]+$")
+
+
+def safe_keys(keys_string):
+    """Keep only well-formed KID:KEY pairs from a '--key a:b --key c:d' string.
+
+    Keys can come from a TXT line (#keysV1=) or an API; anything else is dropped
+    so it can't reach the shell."""
+    if not keys_string:
+        return ""
+    pairs = [t for t in str(keys_string).split() if t != "--key" and _KEY_PAIR.match(t)]
+    return " ".join(f"--key {k}" for k in pairs)
+
+
+def shell_safe_name(name: str) -> str:
+    """Drop characters from a file title that are special inside shell quotes."""
+    return (name or "").translate(_SHELL_NAME_BAD).strip()
 
 # ── Animated upload bar ────────────────────────────────────────────────────────
 _FILLED  = "█"

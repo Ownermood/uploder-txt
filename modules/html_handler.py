@@ -1,3 +1,6 @@
+import html as _html
+import json as _json
+import asyncio
 import os
 import requests
 import subprocess
@@ -61,9 +64,11 @@ def categorize_urls(urls):
 def generate_html(file_name, videos, pdfs, others):
     file_name_without_extension = os.path.splitext(file_name)[0]
 
-    video_links = "".join(f'<a href="#" onclick="playVideo(\'{url}\')">{name}</a>' for name, url in videos)
-    pdf_links = "".join(f'<a href="{url}" target="_blank">{name}</a>' for name, url in pdfs)
-    other_links = "".join(f'<a href="{url}" target="_blank">{name}</a>' for name, url in others)
+    # Escape names/links from the TXT so a crafted line can't inject script into the page.
+    _e = _html.escape
+    video_links = "".join(f'<a href="#" onclick="playVideo({_e(_json.dumps(url))})">{_e(name)}</a>' for name, url in videos)
+    pdf_links = "".join(f'<a href="{_e(url)}" target="_blank">{_e(name)}</a>' for name, url in pdfs)
+    other_links = "".join(f'<a href="{_e(url)}" target="_blank">{_e(name)}</a>' for name, url in others)
 
     html_template = f"""
 <!DOCTYPE html>
@@ -427,8 +432,7 @@ def generate_html(file_name, videos, pdfs, others):
 
 # Function to download video using FFmpeg
 def download_video(url, output_path):
-    command = f"ffmpeg -i {url} -c copy {output_path}"
-    subprocess.run(command, shell=True, check=True)
+    subprocess.run(["ffmpeg", "-i", url, "-c", "copy", output_path], check=True)
 
 
 
@@ -437,8 +441,12 @@ def download_video(url, output_path):
 
 async def html_handler(bot: Client, message: Message):
     editable = await message.reply_text("𝐖𝐞𝐥𝐜𝐨𝐦𝐞! 𝐏𝐥𝐞𝐚𝐬𝐞 𝐮𝐩𝐥𝐨𝐚𝐝 𝐚 .𝐭𝐱𝐭 𝐟𝐢𝐥𝐞 𝐜𝐨𝐧𝐭𝐚𝐢𝐧𝐢𝐧𝐠 𝐔𝐑𝐋𝐬.✓")
-    input: Message = await bot.listen(editable.chat.id)
-    if input.document and input.document.file_name.endswith('.txt'):
+    try:
+        input: Message = await bot.listen(editable.chat.id, timeout=120)
+    except asyncio.TimeoutError:
+        await editable.edit_text("⌛ No file received. Send /t2h again when ready.")
+        return
+    if input.document and (input.document.file_name or "").lower().endswith('.txt'):
         file_path = await input.download()
         file_name, ext = os.path.splitext(os.path.basename(file_path))
         b_name = file_name.replace('_', ' ')
@@ -446,7 +454,7 @@ async def html_handler(bot: Client, message: Message):
         await message.reply_text("**• Invalid file input.**")
         return
            
-    with open(file_path, "r") as f:
+    with open(file_path, "r", encoding="utf-8", errors="replace") as f:
         file_content = f.read()
 
     urls = extract_names_and_urls(file_content)
@@ -455,7 +463,7 @@ async def html_handler(bot: Client, message: Message):
 
     html_content = generate_html(file_name, videos, pdfs, others)
     html_file_path = file_path.replace(".txt", ".html")
-    with open(html_file_path, "w") as f:
+    with open(html_file_path, "w", encoding="utf-8") as f:
         f.write(html_content)
 
     await message.reply_document(document=html_file_path, caption=f"✅𝐒𝐮𝐜𝐜𝐞𝐬𝐬𝐟𝐮𝐥𝐥𝐲 𝐃𝐨𝐧𝐞!\n<blockquote><b>`{b_name}`</b></blockquote>\n❖**Open in Chrome.**\n\n🌟**Extracted By : {CREDIT}**")

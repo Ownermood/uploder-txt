@@ -768,6 +768,8 @@ print(f"{'='*50}{Style.RESET_ALL}\n")
 
 # 🔌 Connect to DB with automatic local fallback (never crashes on bad Atlas auth/offline)
 try:
+    if not MONGO_URL:
+        raise RuntimeError("MONGO_URL is empty")
     db = Database(max_retries=2, retry_delay=1)
 except Exception as e:
     print(f"{Fore.YELLOW}⚠️ MongoDB unavailable ({e}). Switching to LocalFallbackDatabase (local_bot_db.json)!{Style.RESET_ALL}")

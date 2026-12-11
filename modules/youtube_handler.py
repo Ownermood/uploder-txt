@@ -1,3 +1,4 @@
+import re
 import os
 import shutil
 import requests
@@ -10,6 +11,7 @@ from pyrogram.types import Message
 from pyrogram.errors import FloodWait
 from vars import CREDIT, cookies_file_path
 import globals
+from utils import shell_safe_url, shell_safe_name
 
 #==============================================================================================================================
 
@@ -21,10 +23,14 @@ async def cookies_handler(client: Client, m: Message):
 
     try:
         # Wait for the user to send the cookies file
-        input_message: Message = await client.listen(m.chat.id)
+        try:
+            input_message: Message = await client.listen(m.chat.id, timeout=120)
+        except asyncio.TimeoutError:
+            await editable.edit_text("⌛ No file received. Send /cookies again when ready.")
+            return
 
         # Validate the uploaded file
-        if not input_message.document or not input_message.document.file_name.endswith(".txt"):
+        if not input_message.document or not (input_message.document.file_name or "").lower().endswith(".txt"):
             await m.reply_text("Invalid file type. Please upload a .txt file.")
             return
 
@@ -32,8 +38,12 @@ async def cookies_handler(client: Client, m: Message):
         downloaded_path = await input_message.download()
 
         # Read the content of the uploaded file
-        with open(downloaded_path, "r") as uploaded_file:
+        with open(downloaded_path, "r", encoding="utf-8", errors="replace") as uploaded_file:
             cookies_content = uploaded_file.read()
+        try:
+            os.remove(downloaded_path)
+        except OSError:
+            pass
 
         # Replace the content of the target cookies file
         with open(cookies_file_path, "w") as target_file:
@@ -63,10 +73,14 @@ async def getcookies_handler(client: Client, m: Message):
 #==========================================================================================================================================================================================
 async def ytm_handler(bot: Client, m: Message):
     user_id = m.from_user.id if m.from_user else m.chat.id
-    globals.start_task(user_id)
     editable = await m.reply_text("**Input Type**\n\n<blockquote><b>01 •Send me the .txt file containing YouTube links\n02 •Send Single link or Set of YouTube multiple links</b></blockquote>")
-    input: Message = await bot.listen(editable.chat.id)
-    if input.document and input.document.file_name.endswith(".txt"):
+    try:
+        input: Message = await bot.listen(editable.chat.id, timeout=120)
+    except asyncio.TimeoutError:
+        await editable.edit_text("⌛ Nothing received. Send /ytm again when ready.")
+        return
+    globals.start_task(user_id)
+    if input.document and (input.document.file_name or "").lower().endswith(".txt"):
         x = await input.download()
         file_name, ext = os.path.splitext(os.path.basename(x))
         playlist_name = file_name.replace('_', ' ')
@@ -89,12 +103,14 @@ async def ytm_handler(bot: Client, m: Message):
         await editable.edit(f"**•ᴛᴏᴛᴀʟ 🔗 ʟɪɴᴋs ғᴏᴜɴᴅ ᴀʀᴇ --__{len(links)}__--\n•sᴇɴᴅ ғʀᴏᴍ ᴡʜᴇʀᴇ ʏᴏᴜ ᴡᴀɴᴛ ᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ...")
         try:
             input0: Message = await bot.listen(editable.chat.id, timeout=20)
-            raw_text = input0.text
+            raw_text = (input0.text or "1").strip()
             await input0.delete(True)
         except asyncio.TimeoutError:
             raw_text = '1'
         
         await editable.delete()
+        if not raw_text.isdigit() or not (1 <= int(raw_text) <= max(1, len(links))):
+            raw_text = '1'
         arg = int(raw_text)
         count = int(raw_text)
         try:
@@ -142,7 +158,8 @@ async def ytm_handler(bot: Client, m: Message):
                     audio_title = response.json().get('title', 'YouTube Audio')
             except Exception:
                 pass
-            audio_title = audio_title.replace("_", " ").replace("/", " ").replace("\\", " ").replace(":", " ").replace('"', "")
+            audio_title = shell_safe_name(audio_title.replace("_", " ").replace("/", " ").replace("\\", " ").replace(":", " ").replace('"', "")) or "YouTube Audio"
+            url = shell_safe_url(url)
             name = f'{audio_title[:60]} {CREDIT}'.strip()
             name1 = f'{audio_title} {CREDIT}'.strip()
 
@@ -186,10 +203,17 @@ async def y2t_handler(bot: Client, message: Message):
         f"<blockquote><b>Send YouTube Website/Playlist link for convert in .txt file</b></blockquote>"
     )
 
-    input_message: Message = await bot.listen(message.chat.id)
-    youtube_link = input_message.text.strip()
+    try:
+        input_message: Message = await bot.listen(message.chat.id, timeout=120)
+    except asyncio.TimeoutError:
+        await editable.edit_text("⌛ No link received. Send /y2t again when ready.")
+        return
+    youtube_link = (input_message.text or "").strip()
     await input_message.delete(True)
     await editable.delete(True)
+    if "://" not in youtube_link:
+        await message.reply_text("❌ Send a YouTube link (https://...).")
+        return
 
     # Fetch the YouTube information using yt-dlp with cookies
     ydl_opts = {
@@ -198,12 +222,17 @@ async def y2t_handler(bot: Client, message: Message):
         'skip_download': True,
         'force_generic_extractor': True,
         'forcejson': True,
-        'cookies': 'youtube_cookies.txt'  # Specify the cookies file
+        'cookiefile': cookies_file_path if cookies_file_path and os.path.isfile(cookies_file_path) else None,
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    def _extract():
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            return ydl.extract_info(youtube_link, download=False)
+
+    if youtube_link:
         try:
-            result = ydl.extract_info(youtube_link, download=False)
+            # Run in a thread: a long playlist used to freeze the whole bot.
+            result = await asyncio.to_thread(_extract)
             if 'entries' in result:
                 title = result.get('title', 'youtube_playlist')
             else:
@@ -219,17 +248,19 @@ async def y2t_handler(bot: Client, message: Message):
     if 'entries' in result:
         for entry in result['entries']:
             video_title = entry.get('title', 'No title')
-            url = entry['url']
-            videos.append(f"{video_title}: {url}")
+            url = entry.get('url') or entry.get('webpage_url')
+            if url:
+                videos.append(f"{video_title}: {url}")
     else:
         video_title = result.get('title', 'No title')
-        url = result['url']
+        url = result.get('webpage_url') or result.get('url') or youtube_link
         videos.append(f"{video_title}: {url}")
 
     # Create and save the .txt file with the custom name
-    txt_file = os.path.join("downloads", f'{title}.txt')
+    safe_title = re.sub(r'[\\/:*?"<>|\x00-\x1f]', ' ', str(title)).strip(' .')[:80] or 'youtube'
+    txt_file = os.path.join("downloads", f'{safe_title}.txt')
     os.makedirs(os.path.dirname(txt_file), exist_ok=True)  # Ensure the directory exists
-    with open(txt_file, 'w') as f:
+    with open(txt_file, 'w', encoding='utf-8') as f:
         f.write('\n'.join(videos))
 
     # Send the generated text file to the user with a pretty caption

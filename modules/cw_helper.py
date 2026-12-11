@@ -6,6 +6,8 @@ import asyncio
 import os
 import shutil
 
+from utils import safe_keys, shell_safe_url
+
 
 def get_download_info(url: str):
     """
@@ -24,7 +26,7 @@ def get_download_info(url: str):
         raw_keys = [k.strip() for k in keys_part.split(",") if k.strip()]
         if not raw_keys:
             return base_url.strip(), None
-        keys_string = " ".join(f"--key {k}" for k in raw_keys)
+        keys_string = safe_keys(" ".join(f"--key {k}" for k in raw_keys)) or None
         return base_url.strip(), keys_string
     except Exception as e:
         print(f"cw_helper.get_download_info error: {e}")
@@ -37,6 +39,8 @@ async def download_video_with_nre(mpd_url: str, keys_string: str, output_name: s
     falling back seamlessly to saini.decrypt_and_merge_video (for DRM keys)
     or async yt-dlp (for unencrypted HLS/MPD).
     """
+    keys_string = safe_keys(keys_string)
+    mpd_url = shell_safe_url(mpd_url)
     out_file = f"{output_name}.mp4"
     nre_bin = shutil.which("N_m3u8DL-RE") or shutil.which("n_m3u8dl-re")
 

@@ -27,16 +27,10 @@ async def decrypt_cp_encn_video(url: str, output_path: str, token: str = None) -
         return None
 
     # Standard yt-dlp download for already-signed .encn streams
-    cmd = (
-        f'yt-dlp --concurrent-fragments 8 '
-        f'--fragment-retries 10 '
-        f'--hls-use-mpegts '
-        f'--no-check-certificate '
-        f'-o "{output_path}" '
-        f'"{url}"'
-    )
+    cmd = ["yt-dlp", "--concurrent-fragments", "8", "--fragment-retries", "10",
+           "--hls-use-mpegts", "--no-check-certificate", "-o", output_path, url]
     try:
-        result = subprocess.run(cmd, shell=True, capture_output=True)
+        result = subprocess.run(cmd, capture_output=True)
         if result.returncode == 0 and os.path.exists(output_path):
             return output_path
         print(f"cp_encn yt-dlp stderr: {result.stderr.decode(errors='ignore')[:500]}")
