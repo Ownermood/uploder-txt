@@ -881,7 +881,7 @@ async def send_vid(
     # ==========================
     thumb_path = f"{filename}.jpg"
     await run_cmd(
-        f'ffmpeg -y -i "{filename}" -ss 00:00:10 -vframes 1 "{thumb_path}"'
+        f'ffmpeg -y -ss 00:00:10 -i "{filename}" -vframes 1 "{thumb_path}"'
     )
 
     await prog.delete(True)
@@ -927,7 +927,7 @@ async def send_vid(
                         f'"drawtext=textfile=\'{wm_textfile}\':'
                         f'fontcolor=white@0.3:fontsize=h/6:'
                         f'x=(w-text_w)/2:y=(h-text_h)/2" '
-                        f'-codec:a copy "{w_filename}"'
+                        f'-preset veryfast -crf 23 -codec:a copy "{w_filename}"'
                     )
                 else:
                     watermark_cmd = (
@@ -935,7 +935,7 @@ async def send_vid(
                         f'"drawtext=fontfile={font_path}:textfile=\'{wm_textfile}\':'
                         f'fontcolor=white@0.3:fontsize=h/6:'
                         f'x=(w-text_w)/2:y=(h-text_h)/2" '
-                        f'-codec:a copy "{w_filename}"'
+                        f'-preset veryfast -crf 23 -codec:a copy "{w_filename}"'
                     )
                 
                 print(f"🎨 Applying watermark: {vidwatermark}")

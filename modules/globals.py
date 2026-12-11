@@ -10,7 +10,7 @@ cancel_requested    = False
 download_semaphore  = asyncio.Semaphore(3)
 
 # ── User settings (per session) ────────────────────────────────────────────────
-caption      = '/cc1'
+caption      = '/cc0'   # Index / Title / Topic / Batch / Extracted By
 endfilename  = '/d'
 thumb        = '/d'
 CR           = f"{CREDIT}"

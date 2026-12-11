@@ -8,6 +8,16 @@ from pyrogram.errors import FloodWait
 # Format: { chat_id: { "Topic Name": thread_id } }
 TOPIC_CACHE = {}
 
+# Thread ids Telegram said no longer exist (topic deleted in the group).
+# get_or_create_forum_topic skips these and makes a fresh topic.
+STALE_THREADS = set()
+_STALE_MARKERS = ("TOPIC_DELETED", "MESSAGE_THREAD_INVALID", "TOPIC_ID_INVALID", "THREAD_ID_INVALID", "THREAD NOT FOUND")
+
+
+def _is_stale_thread_error(exc):
+    text = f"{type(exc).__name__} {exc}".upper()
+    return any(mark in text for mark in _STALE_MARKERS)
+
 def extract_autotopic_name(filename):
     """
     Extracts the 'Autotopic' name from the filename.
@@ -54,12 +64,13 @@ async def get_or_create_forum_topic(db, bot_username, chat_id, topic_name):
         TOPIC_CACHE[chat_id] = {}
 
     # 1. Check Memory Cache
-    if topic_name in TOPIC_CACHE[chat_id]:
-        return TOPIC_CACHE[chat_id][topic_name]
+    cached = TOPIC_CACHE[chat_id].get(topic_name)
+    if cached and (chat_id, cached) not in STALE_THREADS:
+        return cached
 
     # 2. Check Database (Persistence)
     stored_thread_id = db.get_topic_thread(bot_username, chat_id, topic_name)
-    if stored_thread_id:
+    if stored_thread_id and (chat_id, stored_thread_id) not in STALE_THREADS:
         TOPIC_CACHE[chat_id][topic_name] = stored_thread_id
         return stored_thread_id
 
@@ -70,7 +81,7 @@ async def get_or_create_forum_topic(db, bot_username, chat_id, topic_name):
             api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/createForumTopic"
             payload = {
                 "chat_id": chat_id,
-                "name": topic_name,
+                "name": topic_name[:128],  # Telegram limit: 128 characters
                 "icon_color": 0x6FB9F0 # Optional blueish color
             }
             async with session.post(api_url, json=payload) as resp:
@@ -98,68 +109,33 @@ async def get_or_create_forum_topic(db, bot_username, chat_id, topic_name):
         print(f"Failed to create topic '{topic_name}': {e}")
         return None
 
-async def send_document_with_fallback(bot, chat_id, document, caption, message_thread_id, **kwargs):
-    """
-    Sends a document with automatic fallback to reply_to_message_id if message_thread_id fails.
-    """
+async def _send_in_thread(send, chat_id, message_thread_id, **kwargs):
+    """Send into a forum topic.
+    - Old Pyrogram without message_thread_id: falls back to reply_to_message_id.
+    - Topic deleted in the group: marks it stale and sends to General instead
+      of failing the whole upload (the next item gets a fresh topic)."""
+    if not message_thread_id:
+        return await send(chat_id=chat_id, **kwargs)
     try:
-        return await bot.send_document(
-            chat_id=chat_id,
-            document=document,
-            caption=caption,
-            message_thread_id=message_thread_id,
-            **kwargs
-        )
-    except TypeError:
-        # Fallback for older Pyrogram/Pyrofork versions
-        return await bot.send_document(
-            chat_id=chat_id,
-            document=document,
-            caption=caption,
-            reply_to_message_id=message_thread_id,
-            **kwargs
-        )
+        try:
+            return await send(chat_id=chat_id, message_thread_id=message_thread_id, **kwargs)
+        except TypeError:
+            return await send(chat_id=chat_id, reply_to_message_id=message_thread_id, **kwargs)
+    except Exception as exc:
+        if not _is_stale_thread_error(exc):
+            raise
+        STALE_THREADS.add((chat_id, message_thread_id))
+        print(f"⚠️ Topic {message_thread_id} is gone in {chat_id}; sending to General and recreating it next time.")
+        return await send(chat_id=chat_id, **kwargs)
+
+
+async def send_document_with_fallback(bot, chat_id, document, caption, message_thread_id, **kwargs):
+    return await _send_in_thread(bot.send_document, chat_id, message_thread_id, document=document, caption=caption, **kwargs)
+
 
 async def send_video_with_fallback(bot, chat_id, video, caption, message_thread_id, **kwargs):
-    """
-    Sends a video with automatic fallback.
-    """
-    try:
-        print(f"DEBUG: Attempting send_video with message_thread_id={message_thread_id}")
-        return await bot.send_video(
-            chat_id=chat_id,
-            video=video,
-            caption=caption,
-            message_thread_id=message_thread_id,
-            **kwargs
-        )
-    except TypeError:
-        print(f"DEBUG: Falling back to reply_to_message_id={message_thread_id}")
-        return await bot.send_video(
-            chat_id=chat_id,
-            video=video,
-            caption=caption,
-            reply_to_message_id=message_thread_id,
-            **kwargs
-        )
+    return await _send_in_thread(bot.send_video, chat_id, message_thread_id, video=video, caption=caption, **kwargs)
+
 
 async def send_photo_with_fallback(bot, chat_id, photo, caption, message_thread_id, **kwargs):
-    """
-    Sends a photo with automatic fallback.
-    """
-    try:
-        return await bot.send_photo(
-            chat_id=chat_id,
-            photo=photo,
-            caption=caption,
-            message_thread_id=message_thread_id,
-            **kwargs
-        )
-    except TypeError:
-        return await bot.send_photo(
-            chat_id=chat_id,
-            photo=photo,
-            caption=caption,
-            reply_to_message_id=message_thread_id,
-            **kwargs
-        )
+    return await _send_in_thread(bot.send_photo, chat_id, message_thread_id, photo=photo, caption=caption, **kwargs)

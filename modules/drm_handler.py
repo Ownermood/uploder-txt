@@ -1,4 +1,5 @@
 import os
+import html as _html
 import re
 import sys
 # Ensure root is in path for imports
@@ -39,6 +40,7 @@ from aiohttp import web
 import random
 import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client, filters
+from pyrogram.enums import ParseMode
 from pyrogram.types import Message, InputMediaPhoto
 from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -191,6 +193,166 @@ _QUALITY_RES = {"144": "256x144", "240": "426x240", "360": "640x360",
                 "480": "854x480", "720": "1280x720", "1080": "1920x1080"}
 
 
+# ─── Topic name, CLAT index caption, end-of-batch topic index ────────────────
+def _split_topic(raw_title, name1):
+    """(Topic) Title:url  ->  (topic, title). Same rules the TXT caption always used.
+    Topic is \"Untitled\" when the line does not start with ( or [."""
+    raw_title = raw_title or ""
+    t_name = "Untitled"
+    v_name = name1
+
+    clean_title = raw_title.strip()
+
+    # Helper: strip URL from v_name 
+    # links are split on "://" so links[i][0] ends with ":https" or ":http" (without "://")
+    def strip_url(text):
+        for marker in [":https", ":http", "https", "http"]:
+            if text.rstrip().endswith(marker):
+                text = text.rstrip()[:-(len(marker))]
+                break
+        return text.strip()
+
+    # Rule: Only extract topic if filename starts with ( or [
+    if clean_title.startswith("(") or clean_title.startswith("["):
+        # Check for ">>" separator first
+        if ">>" in raw_title:
+            parts = raw_title.split(">>", 1)
+            pre_part = parts[0].strip()
+
+            # Find first bracket group in pre_part
+            p_stack = []
+            p_start = -1
+            p_end = -1
+            for idx, char in enumerate(pre_part):
+                if char in "([":
+                    if not p_stack: p_start = idx
+                    p_stack.append(char)
+                elif char in ")]":
+                    if p_stack:
+                        last_open = p_stack[-1]
+                        if (last_open == "(" and char == ")") or (last_open == "[" and char == "]"):
+                            p_stack.pop()
+                            if not p_stack:
+                                p_end = idx
+                                break
+
+            if p_start == 0 and p_end != -1:
+                t_name = pre_part[p_end+1:].strip()
+                if not t_name:
+                    t_name = pre_part[1:p_end].strip()
+            else:
+                t_name = pre_part
+
+            v_name = strip_url(parts[1].strip())
+
+        else:
+            # No ">>" — extract bracket groups
+            groups = []
+            curr_stack = []
+            curr_start = -1
+
+            for idx, char in enumerate(raw_title):
+                if char in "([":
+                    if not curr_stack: curr_start = idx
+                    curr_stack.append(char)
+                elif char in ")]":
+                    if curr_stack:
+                        last_open = curr_stack[-1]
+                        if (last_open == "(" and char == ")") or (last_open == "[" and char == "]"):
+                            curr_stack.pop()
+                            if not curr_stack:
+                                groups.append((curr_start, idx, raw_title[curr_start+1:idx]))
+                                curr_start = -1
+
+            if len(groups) >= 2:
+                # 2nd bracket group is topic name
+                g1_end = groups[0][1]
+                g2_start = groups[1][0]
+                between_text = raw_title[g1_end+1:g2_start].strip()
+
+                if not between_text:
+                    t_name = groups[1][2]
+                    v_name = raw_title[groups[1][1]+1:].strip()
+                    v_name = re.sub(r"^[\s:]+", "", v_name).strip()
+                else:
+                    t_name = groups[0][2]
+                    v_name = raw_title[groups[0][1]+1:].strip()
+                    v_name = re.sub(r"^[\s:]+", "", v_name).strip()
+            elif len(groups) == 1:
+                t_name = groups[0][2]
+                v_name = raw_title[groups[0][1]+1:].strip()
+                v_name = re.sub(r"^[\s:]+", "", v_name).strip()
+
+            # Strip URL from v_name
+            v_name = strip_url(v_name)
+
+            if not v_name:
+                v_name = name1
+
+    else:
+        # Filename doesn't start with bracket → topic = Untitled, full name = title
+        t_name = "Untitled"
+        v_name = name1
+
+    return t_name, v_name
+
+
+_SMALL_CAPS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ")
+
+
+def _clat_caption(count, title, topic_name, batch):
+    """Default caption (Settings > Caption > Index style):
+    Index / Title / Topic / Batch / Extracted By (clickable credit link)."""
+    by = str(globals.CR or CREDIT or "CLAT OWNER").strip().strip("➥🌷 ").strip() or "CLAT OWNER"
+    link = str(globals.CR_LINK or CREDIT_LINK or "https://t.me/CLAT_OWNER").strip()
+    parts = [
+        f"<b>Index:</b> {str(count).zfill(3)}",
+        f"<b>Title:</b> {_html.escape(str(title or 'Untitled').strip()[:400])}",
+    ]
+    if topic_name and topic_name != "Untitled":
+        parts.append(f"<b>Topic:</b> {_html.escape(str(topic_name).strip()[:150])}")
+    parts.append(f"<b>Batch:</b> {_html.escape(str(batch or '').replace('**', '').strip()[:200])}")
+    parts.append(f'<b>Extracted By:</b> <a href="{_html.escape(link, quote=True)}">➥ 🌷 {_html.escape(by)} 🌷</a>')
+    return "\n\n".join(parts)
+
+
+def _msg_link(chat_id, username, msg_id):
+    """t.me link to a message or forum topic; None for private chats."""
+    if not msg_id:
+        return None
+    if username:
+        return f"https://t.me/{username}/{msg_id}"
+    cid = str(chat_id)
+    if cid.startswith("-100"):
+        return f"https://t.me/c/{cid[4:]}/{msg_id}"
+    return None
+
+
+async def _post_topic_index(bot, channel_id, batch, topics):
+    """After a batch: numbered, clickable list of topics (forum topic or the
+    topic's first message in a channel), then 'Done ✅'."""
+    if not topics:
+        return
+    try:
+        username = (await bot.get_chat(channel_id)).username
+    except Exception:
+        username = None
+    sc = lambda t: _html.escape(str(t).strip().lower().translate(_SMALL_CAPS))
+    blocks = [sc(f"Batch: {str(batch or '').replace('**', '')}")]
+    for n, (name, target) in enumerate(topics, 1):
+        url = _msg_link(channel_id, username, target)
+        blocks.append(f'{n}. <a href="{_html.escape(url, quote=True)}">{sc(name)}</a>' if url else f"{n}. {sc(name)}")
+    chunk = ""
+    for block in blocks:
+        if chunk and len(chunk) + len(block) + 2 > 3800:
+            await bot.send_message(channel_id, chunk, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+            chunk = ""
+        chunk = f"{chunk}\n\n{block}" if chunk else block
+    if chunk:
+        await bot.send_message(channel_id, chunk, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+    await bot.send_message(channel_id, "Done ✅")
+
+
 def _setup_text(total, counts, st):
     stats = " • ".join(f"{k} {v}" for k, v in counts.items() if v)
     dest = "This chat" if st["channel"] == st["chat"] else f"<code>{st['channel']}</code>"
@@ -204,7 +366,7 @@ def _setup_text(total, counts, st):
         f"📤 <b>Send to:</b> {dest}\n"
         f"📂 <b>Topic wise:</b> {'On' if st['topic'] else 'Off'}   "
         f"📌 <b>Pin topics:</b> {'On' if st['pin'] else 'Off'}\n\n"
-        f"<i>Tap ✅ Start, or change anything first. Starts by itself in 2 min.</i>"
+        f"<i>Tap ✅ Start, or change anything first. Starts by itself in 15 min.</i>"
     )
 
 
@@ -228,7 +390,7 @@ async def txt_setup_card(bot, m, total, default_name, counts):
     back = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="tx|back")]])
     note = ""
     while True:
-        cq = await ui.wait_button(bot, card, user_id, timeout=120)
+        cq = await ui.wait_button(bot, card, user_id, timeout=900)  # 15 min, then starts by itself
         action = cq.data.split("|", 1)[1] if cq and cq.data else "go"
         if action == "go":
             await card.delete()
@@ -501,6 +663,16 @@ async def drm_handler(bot: Client, m: Message):
     try:
         last_pinned_topic = None
         last_msg_time = 0
+        topic_index = []          # [(topic name, thread id or header message id)] for the end index
+        topic_seen = {}
+        last_header_topic = None
+        bot_username = None
+        is_forum = False
+        if (autotopic_mode or pin_topic_mode) and channel_id != m.chat.id:
+            try:
+                is_forum = bool(getattr(await bot.get_chat(channel_id), "is_forum", False))
+            except Exception as e_chat:
+                print(f"⚠️ Could not read chat {channel_id}: {e_chat}")
         for i in range(arg-1, len(links)):
             ytf = f"b[height<={raw_text2}]/bv[height<={raw_text2}]+ba/b/bv+ba"
             keys_string = ""
@@ -762,21 +934,32 @@ async def drm_handler(bot: Client, m: Message):
             appxkey = None
             
             # --- AUTOTOPIC LOGIC ---
+            # Topic = the same name the caption shows, e.g. "(Videos) Title:url" -> Videos.
+            # Forum group: one forum topic per name. Channel / normal group: a header
+            # message marks where each topic starts (pin mode's pinned header counts).
             upload_thread_id = None
-            if autotopic_mode:
+            cur_topic, _ = _split_topic(links[i][0], name1)
+            cur_topic = None if cur_topic == "Untitled" else cur_topic.strip()
+            if cur_topic and m.document and channel_id != m.chat.id and (autotopic_mode or pin_topic_mode):
                 try:
-                    # Extract topic from filename
-                    topic_name = extract_autotopic_name(name1)
-                    if topic_name:
-                        # Get or create topic thread ID
-                        bot_username = (await bot.get_me()).username
-                        upload_thread_id = await get_or_create_forum_topic(db, bot_username, channel_id, topic_name)
+                    if autotopic_mode and is_forum:
+                        if bot_username is None:
+                            bot_username = (await bot.get_me()).username
+                        upload_thread_id = await get_or_create_forum_topic(db, bot_username, channel_id, cur_topic)
                         if upload_thread_id:
-                            print(f"✅ Autotopic: Uploading to topic '{topic_name}' (Thread ID: {upload_thread_id})")
+                            if cur_topic not in topic_seen:
+                                topic_seen[cur_topic] = upload_thread_id
+                                topic_index.append((cur_topic, upload_thread_id))
                         else:
-                            print(f"⚠️ Autotopic: Failed to get thread ID for '{topic_name}', uploading to General.")
+                            print(f"⚠️ Autotopic: no topic for '{cur_topic}', uploading to General.")
+                    elif autotopic_mode and not (pin_topic_mode and topic == "/yes") and cur_topic != last_header_topic:
+                        hdr = await bot.send_message(channel_id, f"<b>📂 {_html.escape(cur_topic)}</b>", parse_mode=ParseMode.HTML)
+                        last_header_topic = cur_topic
+                        if cur_topic not in topic_seen:
+                            topic_seen[cur_topic] = hdr.id
+                            topic_index.append((cur_topic, hdr.id))
                 except Exception as e_topic:
-                     print(f"❌ Autotopic Error: {e_topic}")
+                    print(f"❌ Autotopic Error: {e_topic}")
             # -----------------------
 
             if "visionias" in url:
@@ -1075,6 +1258,9 @@ async def drm_handler(bot: Client, m: Message):
                                 else:
                                     yt_caption = f'<b>{str(count).zfill(3)}.</b> {name1} [{res}p] .mkv'
                         
+                        if caption == "/cc0" and not m.text:
+                            yt_caption = _clat_caption(count, v_name, t_name, b_name)
+
                         # Create inline button
                         from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
                         keyboard = InlineKeyboardMarkup([
@@ -1144,103 +1330,7 @@ async def drm_handler(bot: Client, m: Message):
                     cchtml = f'{name1} .html'
                 else:
                         if topic == "/yes":
-                                raw_title = links[i][0]
-                                t_name = "Untitled"
-                                v_name = name1
-
-                                clean_title = raw_title.strip()
-
-                                # Helper: strip URL from v_name 
-                                # links are split on "://" so links[i][0] ends with ":https" or ":http" (without "://")
-                                def strip_url(text):
-                                    for marker in [":https", ":http", "https", "http"]:
-                                        if text.rstrip().endswith(marker):
-                                            text = text.rstrip()[:-(len(marker))]
-                                            break
-                                    return text.strip()
-
-                                # Rule: Only extract topic if filename starts with ( or [
-                                if clean_title.startswith("(") or clean_title.startswith("["):
-                                    # Check for ">>" separator first
-                                    if ">>" in raw_title:
-                                        parts = raw_title.split(">>", 1)
-                                        pre_part = parts[0].strip()
-                                        
-                                        # Find first bracket group in pre_part
-                                        p_stack = []
-                                        p_start = -1
-                                        p_end = -1
-                                        for idx, char in enumerate(pre_part):
-                                            if char in "([":
-                                                if not p_stack: p_start = idx
-                                                p_stack.append(char)
-                                            elif char in ")]":
-                                                if p_stack:
-                                                    last_open = p_stack[-1]
-                                                    if (last_open == "(" and char == ")") or (last_open == "[" and char == "]"):
-                                                        p_stack.pop()
-                                                        if not p_stack:
-                                                            p_end = idx
-                                                            break
-                                        
-                                        if p_start == 0 and p_end != -1:
-                                            t_name = pre_part[p_end+1:].strip()
-                                            if not t_name:
-                                                t_name = pre_part[1:p_end].strip()
-                                        else:
-                                            t_name = pre_part
-                                        
-                                        v_name = strip_url(parts[1].strip())
-
-                                    else:
-                                        # No ">>" — extract bracket groups
-                                        groups = []
-                                        curr_stack = []
-                                        curr_start = -1
-                                        
-                                        for idx, char in enumerate(raw_title):
-                                            if char in "([":
-                                                if not curr_stack: curr_start = idx
-                                                curr_stack.append(char)
-                                            elif char in ")]":
-                                                if curr_stack:
-                                                    last_open = curr_stack[-1]
-                                                    if (last_open == "(" and char == ")") or (last_open == "[" and char == "]"):
-                                                        curr_stack.pop()
-                                                        if not curr_stack:
-                                                            groups.append((curr_start, idx, raw_title[curr_start+1:idx]))
-                                                            curr_start = -1
-                                        
-                                        if len(groups) >= 2:
-                                            # 2nd bracket group is topic name
-                                            g1_end = groups[0][1]
-                                            g2_start = groups[1][0]
-                                            between_text = raw_title[g1_end+1:g2_start].strip()
-                                            
-                                            if not between_text:
-                                                t_name = groups[1][2]
-                                                v_name = raw_title[groups[1][1]+1:].strip()
-                                                v_name = re.sub(r"^[\s:]+", "", v_name).strip()
-                                            else:
-                                                t_name = groups[0][2]
-                                                v_name = raw_title[groups[0][1]+1:].strip()
-                                                v_name = re.sub(r"^[\s:]+", "", v_name).strip()
-                                        elif len(groups) == 1:
-                                            t_name = groups[0][2]
-                                            v_name = raw_title[groups[0][1]+1:].strip()
-                                            v_name = re.sub(r"^[\s:]+", "", v_name).strip()
-                                        
-                                        # Strip URL from v_name
-                                        v_name = strip_url(v_name)
-                                        
-                                        if not v_name:
-                                            v_name = name1
-
-                                else:
-                                    # Filename doesn't start with bracket → topic = Untitled, full name = title
-                                    t_name = "Untitled"
-                                    v_name = name1
-
+                            t_name, v_name = _split_topic(links[i][0], name1)
                         else:
                             t_name = "Untitled"
                             v_name = name1
@@ -1254,6 +1344,9 @@ async def drm_handler(bot: Client, m: Message):
                                     else:
                                         pin_msg = await bot.send_message(channel_id, f"**{t_name}**")
                                     await pin_msg.pin(disable_notification=True)
+                                    if not is_forum and t_name not in topic_seen:
+                                        topic_seen[t_name] = pin_msg.id
+                                        topic_index.append((t_name, pin_msg.id))
                                     # Attempt to delete the system "pinned a message" notification
                                     try:
                                         sys_msg = await bot.get_messages(channel_id, pin_msg.id + 1)
@@ -1330,6 +1423,9 @@ async def drm_handler(bot: Client, m: Message):
 📥 Downloaded by: {credit_link}"""
 
                         cchtml = cczip # Fallback for html
+
+                        if caption == "/cc0":  # default: Index / Title / Topic / Batch / Extracted By
+                            cc = cc1 = cczip = ccimg = ccm = cchtml = _clat_caption(count, v_name, t_name, b_name)
 
                 if "drive" in url:
                     ka = await helper.download(url, name)
@@ -1446,8 +1542,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>🔐 XOR Encrypted Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
 
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
 
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -1517,8 +1613,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>📦 ZIP→Video Processing (UHS {appx_info.uhs_version})</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
 
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
 
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -1593,8 +1689,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>📡 HLS Live Stream Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
 
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
 
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -1892,8 +1988,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
                             
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -2003,8 +2099,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
                             
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -2117,8 +2213,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
                             
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -2333,8 +2429,8 @@ async def drm_handler(bot: Client, m: Message):
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
                             
                             time_since_last_msg = time.time() - last_msg_time
-                            if time_since_last_msg < 10:
-                                await asyncio.sleep(10 - time_since_last_msg)
+                            if time_since_last_msg < 3:
+                                await asyncio.sleep(3 - time_since_last_msg)
                             last_msg_time = time.time()
                             
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
@@ -2437,4 +2533,9 @@ async def drm_handler(bot: Client, m: Message):
             await bot.send_message(channel_id, f"<b>-┈━═.•°✅ Completed ✅°•.═━┈-</b>\n<blockquote><b>🎯Batch Name : {b_name}</b></blockquote>\n<blockquote>🔗 Total URLs: {len(links)} \n┃   ┠🔴 Total Failed URLs: {failed_count}\n┃   ┠🟢 Total Successful URLs: {success_count}\n┃   ┃   ┠🎥 Total Video URLs: {video_count}\n┃   ┃   ┠📄 Total PDF URLs: {pdf_count}\n┃   ┃   ┠📸 Total IMAGE URLs: {img_count}</blockquote>\n")
         else:
             await bot.send_message(channel_id, f"<b>-┈━═.•°✅ Completed ✅°•.═━┈-</b>\n<blockquote><b>🎯Batch Name : {b_name}</b></blockquote>\n<blockquote>🔗 Total URLs: {len(links)} \n┃   ┠🔴 Total Failed URLs: {failed_count}\n┃   ┠🟢 Total Successful URLs: {success_count}\n┃   ┃   ┠🎥 Total Video URLs: {video_count}\n┃   ┃   ┠📄 Total PDF URLs: {pdf_count}\n┃   ┃   ┠📸 Total IMAGE URLs: {img_count}</blockquote>\n")
+            if topic_index:
+                try:
+                    await _post_topic_index(bot, channel_id, b_name, topic_index)
+                except Exception as e_idx:
+                    print(f"⚠️ Topic index not sent: {e_idx}")
             await bot.send_message(m.chat.id, f"<blockquote><b>✅ Your Task is completed, please check your Set Channel📱</b></blockquote>")

@@ -33,7 +33,7 @@ def _short(text, n=28):
 
 
 def _caption_name():
-    return {"/cc1": "Style 1", "/cc2": "Style 2"}.get(globals.caption, "Style 3")
+    return {"/cc0": "Index", "/cc1": "Style 1", "/cc2": "Style 2"}.get(globals.caption, "Style 3")
 
 
 def _thumb_name():
@@ -116,6 +116,7 @@ async def quality_set(client, cq):
 async def caption_page(client, cq):
     text = (
         f"<b>📝 Caption style</b>\n{LINE}\n"
+        "<b>Index</b> (default)\n<blockquote>Index: 001\nTitle: …\nTopic: …\nBatch: …\nExtracted By: ➥ 🌷 Credit 🌷 (link)</blockquote>\n"
         "<b>Style 1</b>\n<blockquote>🎥 VIDEO ID: 001\nTitle [480p].mkv\nBatch • Extracted by</blockquote>\n"
         "<b>Style 2</b>\n<blockquote>——— ✦ 001 ✦ ———\n🎞 Title • Resolution • Course</blockquote>\n"
         "<b>Style 3</b>\n<blockquote>001. Title [480p].mkv</blockquote>"
@@ -123,7 +124,7 @@ async def caption_page(client, cq):
     cur = _caption_name()
     await ui.render(cq.message, text, kb(
         *[btn(f"{n}" + (" ✓" if n == cur else ""), f"cap|{v}") for n, v in
-          (("Style 1", "/cc1"), ("Style 2", "/cc2"), ("Style 3", "/cc3"))],
+          (("Index", "/cc0"), ("Style 1", "/cc1"), ("Style 2", "/cc2"), ("Style 3", "/cc3"))],
         BACK_SETTINGS,
     ))
     await ui.answer(cq)
@@ -229,7 +230,7 @@ async def reset_page(client, cq):
 
 
 async def reset_do(client, cq):
-    globals.caption = '/cc1'
+    globals.caption = '/cc0'
     globals.endfilename = '/d'
     globals.thumb = '/d'
     globals.CR = f"{CREDIT}"
@@ -276,7 +277,7 @@ def register(bot):
         (r"^quality_command$", quality_page),
         (r"^quality_(144|240|360|480|720|1080)$", quality_set),
         (r"^caption_style_command$", caption_page),
-        (r"^cap\|/cc[123]$", caption_set),
+        (r"^cap\|/cc[0123]$", caption_set),
         (r"^file_name_command$", file_name_page),
         (r"^(thummbnail_command|viideo_thumbnail_command|pddf_thumbnail_command)$", thumb_page),
         (r"^th\|(auto|url|file)$", thumb_set),

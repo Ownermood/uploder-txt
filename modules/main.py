@@ -276,7 +276,7 @@ GUIDE_TEXT = (
     "<b>📖 Bot Guide — kya kaha milega</b>\n\n"
     "<b>📄 TXT file</b> → Bot ko seedha bhejo (har line: <code>Name:URL</code>).\n"
     "<b>⚡ TXT ke baad</b> → ek hi card aata hai: seedha <b>▶️ Start</b> dabao. Start number, naam, token, "
-    "channel, topic sirf tab badlo jab zarurat ho. 2 min kuch na dabao to bot khud start kar deta hai.\n"
+    "channel, topic sirf tab badlo jab zarurat ho. 15 min kuch na dabao to bot khud start kar deta hai.\n"
     "<b>🎫 Token</b> → Apne khud ke account se app/website me login karke milta hai. Card me "
     "<b>🎫 Token</b> button se do.\n"
     "<b>⚙️ Settings</b> → /start → Settings: quality, caption, thumbnail, watermark ek hi screen pe.\n"
