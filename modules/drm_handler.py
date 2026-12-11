@@ -241,6 +241,21 @@ def _two_level(raw_title):
     return section, sub, title
 
 
+def _section_title(raw_title):
+    """'[Section](Title):url' with nothing after the two groups -> (section, title), else None."""
+    groups, rest = _leading_groups((raw_title or "").strip())
+    if len(groups) != 2:
+        return None
+    rest = re.sub(r"(:?https?)?\s*$", "", rest).strip(" :")
+    if rest:
+        return None
+    clean = lambda t: re.sub(r"\s+", " ", t).strip()
+    section, title = clean(groups[0]), clean(groups[1])
+    if not section or not title:
+        return None
+    return section, title
+
+
 def _topic_group(raw_title, name1):
     """Name used for the forum topic / channel header / end index.
     Two-level lines give 'Section - Topic' (just 'Section' when the topic repeats it)."""
@@ -259,6 +274,9 @@ def _split_topic(raw_title, name1):
     two = _two_level(raw_title)
     if two:  # (Section)(Topic > Title): caption Topic = Topic, Title = Title
         return two[1], two[2]
+    st = _section_title(raw_title)
+    if st:  # [Section](Title): caption Topic = Section, Title = Title
+        return st
     raw_title = raw_title or ""
     t_name = "Untitled"
     v_name = name1
