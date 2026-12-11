@@ -194,9 +194,71 @@ _QUALITY_RES = {"144": "256x144", "240": "426x240", "360": "640x360",
 
 
 # ─── Topic name, CLAT index caption, end-of-batch topic index ────────────────
+def _leading_groups(text, limit=2):
+    """Balanced () / [] groups at the very start of `text`, back to back.
+    Returns ([inner texts], rest after the last group)."""
+    groups, pos, n = [], 0, len(text)
+    while len(groups) < limit:
+        while pos < n and text[pos] == " ":
+            pos += 1
+        if pos >= n or text[pos] not in "([":
+            break
+        stack, start = [], pos
+        while pos < n:
+            ch = text[pos]
+            if ch in "([":
+                stack.append(ch)
+            elif ch in ")]" and stack and ((stack[-1] == "(" and ch == ")") or (stack[-1] == "[" and ch == "]")):
+                stack.pop()
+                if not stack:
+                    break
+            pos += 1
+        if stack:
+            break
+        groups.append(text[start + 1:pos])
+        pos += 1
+    return groups, text[pos:]
+
+
+def _two_level(raw_title):
+    """'(Section)(Topic > Title):url' -> (section, topic, title), else None."""
+    groups, rest = _leading_groups((raw_title or "").strip())
+    if len(groups) != 2 or ">" not in groups[1] or ">>" in groups[1]:
+        return None
+    clean = lambda t: re.sub(r"\s+", " ", t).strip()
+    section = clean(groups[0])
+    sub, title = (clean(x) for x in groups[1].split(">", 1))
+    rest = re.sub(r"^[\s:]+", "", rest)
+    for marker in (":https", ":http", "https", "http"):
+        if rest.rstrip().endswith(marker):
+            rest = rest.rstrip()[:-len(marker)]
+            break
+    rest = clean(rest).rstrip(":").strip()
+    if rest:
+        title = f"{title} {rest}".strip()
+    if not section or not sub or not title:
+        return None
+    return section, sub, title
+
+
+def _topic_group(raw_title, name1):
+    """Name used for the forum topic / channel header / end index.
+    Two-level lines give 'Section - Topic' (just 'Section' when the topic repeats it)."""
+    two = _two_level(raw_title)
+    if two:
+        section, sub, _ = two
+        if section.lower().startswith(sub.lower()):  # 'English Language' + 'English'
+            return section
+        return f"{section} - {sub}"
+    return _split_topic(raw_title, name1)[0]
+
+
 def _split_topic(raw_title, name1):
     """(Topic) Title:url  ->  (topic, title). Same rules the TXT caption always used.
     Topic is \"Untitled\" when the line does not start with ( or [."""
+    two = _two_level(raw_title)
+    if two:  # (Section)(Topic > Title): caption Topic = Topic, Title = Title
+        return two[1], two[2]
     raw_title = raw_title or ""
     t_name = "Untitled"
     v_name = name1
@@ -938,7 +1000,7 @@ async def drm_handler(bot: Client, m: Message):
             # Forum group: one forum topic per name. Channel / normal group: a header
             # message marks where each topic starts (pin mode's pinned header counts).
             upload_thread_id = None
-            cur_topic, _ = _split_topic(links[i][0], name1)
+            cur_topic = _topic_group(links[i][0], name1)
             cur_topic = None if cur_topic == "Untitled" else cur_topic.strip()
             if cur_topic and m.document and channel_id != m.chat.id and (autotopic_mode or pin_topic_mode):
                 try:
@@ -1259,6 +1321,8 @@ async def drm_handler(bot: Client, m: Message):
                                     yt_caption = f'<b>{str(count).zfill(3)}.</b> {name1} [{res}p] .mkv'
                         
                         if caption == "/cc0" and not m.text:
+                            if topic == "/yes":
+                                t_name, v_name = _split_topic(links[i][0], name1)
                             yt_caption = _clat_caption(count, v_name, t_name, b_name)
 
                         # Create inline button
@@ -1344,9 +1408,10 @@ async def drm_handler(bot: Client, m: Message):
                                     else:
                                         pin_msg = await bot.send_message(channel_id, f"**{t_name}**")
                                     await pin_msg.pin(disable_notification=True)
-                                    if not is_forum and t_name not in topic_seen:
-                                        topic_seen[t_name] = pin_msg.id
-                                        topic_index.append((t_name, pin_msg.id))
+                                    _grp = _topic_group(links[i][0], name1)
+                                    if not is_forum and _grp != "Untitled" and _grp not in topic_seen:
+                                        topic_seen[_grp] = pin_msg.id
+                                        topic_index.append((_grp, pin_msg.id))
                                     # Attempt to delete the system "pinned a message" notification
                                     try:
                                         sys_msg = await bot.get_messages(channel_id, pin_msg.id + 1)
