@@ -12,7 +12,7 @@ install_packages() {
     # Tools and libraries Python packages need to build on a phone.
     # Packages that need Rust (like cryptography) are not in requirements.txt.
     # psutil can't be built by pip on Android, so it comes from pkg.
-    pkg install -y python git ffmpeg clang make binutils pkg-config python-psutil
+    pkg install -y python git ffmpeg aria2 clang make binutils pkg-config python-psutil
     # aiohttp and its helpers then install as plain Python, nothing to compile.
     export AIOHTTP_NO_EXTENSIONS=1 MULTIDICT_NO_EXTENSIONS=1 YARL_NO_EXTENSIONS=1 \
            FROZENLIST_NO_EXTENSIONS=1 PROPCACHE_NO_EXTENSIONS=1

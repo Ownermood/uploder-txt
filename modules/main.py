@@ -43,6 +43,7 @@ bot = Client(
     api_hash=API_HASH,
     bot_token=BOT_TOKEN,
     max_concurrent_transmissions=10,
+    sleep_threshold=60,  # wait out FloodWait up to 60s by itself instead of failing the upload
 )
 
 # Register authentication command handlers

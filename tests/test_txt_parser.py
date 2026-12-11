@@ -14,7 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WANT = {"_leading_groups", "_two_level", "_section_title", "_topic_group",
         "_split_topic", "_SMALL_CAPS", "_clat_caption", "_msg_link",
-        "_chat_is_forum", "_NAME_DROP", "_file_title"}
+        "_chat_is_forum", "_NAME_DROP", "_file_title", "_pipeline_kind"}
 
 
 def load_helpers():
@@ -125,3 +125,17 @@ class ForumAndTitleTests(unittest.TestCase):
         _, title = H["_split_topic"](raw(line), "N1")
         self.assertEqual(H["_file_title"](title), "13-10-2026 Judgement Reading")
         self.assertEqual(H["_file_title"]("Part 1: Intro / Basics"), "Part 1 Intro Basics")
+
+
+class PipelineKindTests(unittest.TestCase):
+    def test_kinds(self):
+        k = H["_pipeline_kind"]
+        self.assertEqual(k("https://player.vimeo.com/play/x/hls.m3u8?s=1"), "video")
+        self.assertEqual(k("https://d2z1.cloudfront.net/a/b_PDF.pdf"), "pdf")
+        self.assertIsNone(k("https://drive.google.com/file/d/x"))
+        self.assertIsNone(k("https://x/a.jpg"))
+        self.assertIsNone(k("https://x/drm/wv/a.mpd"))
+        self.assertIsNone(k("https://x/v.m3u8", mpd="https://x/a.mpd", keys_string="--key a:b"))
+        self.assertIsNone(k("https://x/v.m3u8", appx_flags=(False, True)))
+        self.assertIsNone(k("https://cwmediabkt99.x/a.pdf"))
+

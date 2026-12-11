@@ -163,7 +163,11 @@ async def progress_bar(current, total, reply, start):
             f"╰── 𖤓 {CREDIT} 𖤓 ──╯"
         )
     except FloodWait as exc:
-        await asyncio.sleep(exc.value if hasattr(exc, "value") else exc.x)
+        # Don't pause the upload itself: just skip progress edits until Telegram allows them again.
+        wait = exc.value if hasattr(exc, "value") else exc.x
+        async with _progress_lock:
+            if message_key in _progress_states:
+                _progress_states[message_key]["last_update"] = time.monotonic() + float(wait or 0)
     except Exception:
         pass
     finally:

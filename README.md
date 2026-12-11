@@ -32,7 +32,7 @@ cp .env.example .env && nano .env      # fill API_ID, API_HASH, BOT_TOKEN (MONGO
 ./start.sh                             # first run installs everything, then starts the bot
 ```
 
-`./start.sh` installs the phone packages with `pkg` (python, ffmpeg, clang, python-psutil) and the rest with pip. Nothing in requirements.txt needs Rust.
+`./start.sh` installs the phone packages with `pkg` (python, ffmpeg, aria2, clang, python-psutil) and the rest with pip. Nothing in requirements.txt needs Rust.
 
 - Only `API_ID`, `API_HASH`, `BOT_TOKEN` are required. If one is missing or wrong, the bot prints exactly which one and stops.
 - No `MONGO_URL`? The bot saves users and settings in `local_bot_db.json` on the phone.

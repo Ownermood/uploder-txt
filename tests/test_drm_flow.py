@@ -42,6 +42,8 @@ class _Resp:
 
 
 async def _dl_video(url, cmd, name, check_duration=True):
+    EV.append(("dl_start", os.path.basename(name)))
+    await asyncio.sleep(0.02)
     fn = f"{name}.mp4"
     open(fn, "w").write("v")
     EV.append(("download", os.path.basename(name)))
@@ -49,6 +51,8 @@ async def _dl_video(url, cmd, name, check_duration=True):
 
 
 async def _dl_file(url, dest, headers=None):
+    EV.append(("dl_start", os.path.basename(dest)))
+    await asyncio.sleep(0.02)
     open(dest, "w").write("p")
     EV.append(("download", os.path.basename(dest)))
     return dest
@@ -57,12 +61,16 @@ async def _dl_file(url, dest, headers=None):
 async def _send_vid(bot, m, cc, filename, wm, thumb, name, prog, ch, message_thread_id=None):
     assert os.path.isfile(filename), filename
     EV.append(("upload", os.path.basename(filename), ch, message_thread_id))
+    await asyncio.sleep(0.1)
+    EV.append(("up_end", os.path.basename(filename)))
     os.remove(filename)
 
 
 async def _send_doc(bot, chat_id, document, caption, message_thread_id, **kw):
     assert os.path.isfile(document), document
     EV.append(("upload", os.path.basename(document), chat_id, message_thread_id))
+    await asyncio.sleep(0.1)
+    EV.append(("up_end", os.path.basename(document)))
 
 
 async def _topic(db, user, chat_id, name):
@@ -153,6 +161,7 @@ class _Bot:
 
 TXT = ("(Legal Reasoning)(Law of Crime > 13-10-2026 Judgement Reading):https://cdn.example/v1/hls.m3u8?s=1\n"
        "(Legal Reasoning)(Law of Tort > LEGAL GK):https://cdn.example/p1.pdf\n"
+       "(Legal Reasoning)(Law of Tort > NLSIU PYQ):https://cdn.example/p2.pdf\n"
        "(Legal Reasoning)(Law of Tort > 20-10-2026 Class):https://cdn.example/v2/hls.m3u8?s=2\n")
 
 
@@ -213,15 +222,32 @@ class DrmFlowTests(unittest.TestCase):
 
     def test_txt_to_forum_group_uses_topics_and_clean_names(self):
         ups = self.run_txt("FORUM")
-        self.assertEqual([u[1] for u in ups], ["13-10-2026 Judgement Reading.mp4", "LEGAL GK.pdf", "20-10-2026 Class.mp4"])
-        self.assertEqual([u[3] for u in ups], [11, 12, 12])
+        self.assertEqual([u[1] for u in ups], ["13-10-2026 Judgement Reading.mp4", "LEGAL GK.pdf", "NLSIU PYQ.pdf", "20-10-2026 Class.mp4"])
+        self.assertEqual([u[3] for u in ups], [11, 12, 12, 12])
         self.assertFalse([e for e in EV if e[0] == "header"])
 
     def test_txt_to_plain_group_uses_headers(self):
         ups = self.run_txt("SUPERGROUP")
-        self.assertEqual(len(ups), 3)
+        self.assertEqual(len(ups), 4)
         self.assertEqual([e[1] for e in EV if e[0] == "header"],
                          ["<b>📂 Legal Reasoning - Law of Crime</b>", "<b>📂 Legal Reasoning - Law of Tort</b>"])
+
+    def test_uploads_stay_in_order_while_next_file_downloads(self):
+        self.run_txt("SUPERGROUP")
+        names = [e[1] for e in EV if e[0] == "upload"]
+        self.assertEqual(names, [e[1] for e in EV if e[0] == "up_end"])  # finished in the same order
+        busy = 0
+        for e in EV:
+            busy += e[0] == "upload"
+            busy -= e[0] == "up_end"
+            self.assertLessEqual(busy, 1)  # one upload at a time
+        # same topic: the next PDF downloaded while the one before was still uploading
+        self.assertLess(EV.index(("dl_start", "NLSIU PYQ.pdf")), EV.index(("up_end", "LEGAL GK.pdf")))
+        # the Law of Tort header came after the Law of Crime file finished uploading
+        hdr = [k for k, e in enumerate(EV) if e[0] == "header" and "Tort" in e[1]][0]
+        self.assertGreater(hdr, EV.index(("up_end", "13-10-2026 Judgement Reading.mp4")))
+        left = os.path.join(self.work, "downloads", "_up")
+        self.assertEqual(os.listdir(left) if os.path.isdir(left) else [], [])
 
     def test_single_link_goes_through_quality_picker(self):
         class LinkMsg(_Msg):

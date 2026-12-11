@@ -817,7 +817,7 @@ async def send_vid(
             
             # Upload each part
             for idx, part_file in enumerate(split_files, 1):
-                dur = int(duration(part_file))
+                dur = int(await asyncio.to_thread(duration, part_file))
                 start_time = time.time()
                 
                 part_caption = f"{cc}\n\n**Part {idx}/{len(split_files)}**"
@@ -878,7 +878,7 @@ async def send_vid(
                     pass
         else:
             # File is smaller than 2 GB, upload normally
-            dur = int(duration(w_filename))
+            dur = int(await asyncio.to_thread(duration, w_filename))  # off the event loop
             start_time = time.time()
 
             # ==========================

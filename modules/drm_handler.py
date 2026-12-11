@@ -344,6 +344,42 @@ def _file_title(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _pipeline_kind(url, appx_flags=(), mpd=None, keys_string=""):
+    """Which link types upload in the background while the next link downloads:
+    'pdf' (plain PDF branch), 'video' (the last, general video branch), or None.
+    Follows the order of the if/elif chain in drm_handler; keep the two in step.
+    A wrong None only costs speed; it never changes the order of uploads."""
+    url = url or ""
+    low = url.lower()
+    if "drive" in url or any(appx_flags):
+        return None
+    if ".pdf" in url:
+        if "appxsignurl.vercel.app/appx/" in url or "cwmediabkt99" in url:
+            return None
+        return "pdf"
+    if (".ws" in url and url.endswith(".ws")) or ("cdn-wl-assets.classplus.co" in url and url.endswith(".zip")):
+        return None
+    if any(ext in low for ext in (".jpg", ".jpeg", ".png", ".mp3", ".wav", ".m4a")):
+        return None
+    if "dragoapi.vercel.app" in url:
+        return None
+    if (".m3u8" in url and "appx" in url) or "encrypted.m" in url or "appxsignurl.vercel.app/appx/" in url:
+        return None
+    if ("drmcdni" in url or "drm/wv" in url or "drm/common" in url) or (mpd is not None and keys_string):
+        return None
+    return "video"
+
+
+def _stage_for_upload(path, idx):
+    """Move a downloaded file into its own folder so the next download can't
+    overwrite it while it uploads. Returns (folder, new path); the file keeps its name."""
+    folder = os.path.join("downloads", "_up", f"{idx}_{int(time.time() * 1000)}")
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, os.path.basename(path))
+    shutil.move(path, dest)
+    return folder, dest
+
+
 def _msg_link(chat_id, username, msg_id):
     """t.me link to a message or forum topic; None for private chats."""
     if not msg_id:
@@ -688,6 +724,46 @@ async def drm_handler(bot: Client, m: Message):
     arg = int(raw_text)
     _task_user = m.chat.id
     globals.start_task(_task_user)
+
+    # One upload runs in the background while the next link downloads.
+    # Uploads still go one at a time and in order: each new upload, topic header
+    # or other kind of link waits for the one before it.
+    up_state = {"job": None}
+
+    async def _wait_upload():
+        nonlocal failed_count
+        job = up_state["job"]
+        if not job:
+            return
+        up_state["job"] = None
+        task, idx, label, folder = job
+        try:
+            await task
+        except asyncio.CancelledError:
+            if not task.cancelled():
+                raise
+        except Exception as e_up:
+            failed_count += 1
+            try:
+                await bot.send_message(channel_id, f'⚠️**Uploading Failed**⚠️\n**Name** =>> `{str(idx).zfill(3)} {label}`\n\n<blockquote expandable><i><b>Failed Reason: {_html.escape(str(e_up))}</b></i></blockquote>', disable_web_page_preview=True)
+            except Exception:
+                pass
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _start_upload(coro, idx, label, folder):
+        up_state["job"] = (asyncio.create_task(coro), idx, label, folder)
+
+    async def _upload_doc(**kw):
+        """Send a document; on a long FloodWait wait it out and try again (up to 3 times)."""
+        for attempt in range(3):
+            try:
+                return await send_document_with_fallback(bot, **kw)
+            except FloodWait as e_fw:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(getattr(e_fw, "value", getattr(e_fw, "x", 5)) + 1)
+
     try:
         last_pinned_topic = None
         last_msg_time = 0
@@ -707,6 +783,9 @@ async def drm_handler(bot: Client, m: Message):
             keys_string = ""
             mpd = None
             if globals.cancel_requested or globals.is_cancel_requested(_task_user):
+                if up_state["job"]:
+                    up_state["job"][0].cancel()
+                    await _wait_upload()
                 await m.reply_text("🚦**STOPPED**🚦")
                 globals.processing_request = False
                 globals.cancel_requested = False
@@ -991,6 +1070,7 @@ async def drm_handler(bot: Client, m: Message):
                                 await bot.send_message(m.chat.id, "⚠️ <b>I couldn't make a topic in that group.</b>\n"
                                     "Make me admin there with <b>Manage Topics</b> turned on. Until then, files go to General with a header for each topic.")
                     if autotopic_mode and not upload_thread_id and not (pin_topic_mode and topic == "/yes") and cur_topic != last_header_topic:
+                        await _wait_upload()  # header goes after the last file of the topic before
                         hdr = await bot.send_message(channel_id, f"<b>📂 {_html.escape(cur_topic)}</b>", parse_mode=ParseMode.HTML)
                         last_header_topic = cur_topic
                         if cur_topic not in topic_seen:
@@ -1189,14 +1269,14 @@ async def drm_handler(bot: Client, m: Message):
   
                 
             elif "dragoapi.vercel.app" in url or url.endswith(".m3u8"):
-    # Step 1: Hit the URL (it auto-redirects to real HLS)
-             r = requests.get(url, timeout=10, allow_redirects=True)
-
-    # Step 2: Final resolved URL
-             final_url = r.url
-
-    # Step 3: Store directly in url for downloading
-             url = final_url.strip()
+             # Follow redirects to the real HLS link. Runs off the event loop so a
+             # background upload keeps going; if the check fails, keep the link as it is
+             # (before, one failed check stopped the whole batch).
+             try:
+                 r = await asyncio.to_thread(requests.get, url, timeout=10, allow_redirects=True)
+                 url = r.url.strip() or url
+             except Exception as e_redirect:
+                 print(f"⚠️ Redirect check failed, using the link as is: {e_redirect}")
 
     # Step 4: No referer needed for this pattern
              
@@ -1306,6 +1386,7 @@ async def drm_handler(bot: Client, m: Message):
                             [InlineKeyboardButton("▶️ Play Video", url=url)]
                         ])
                         
+                        await _wait_upload()  # keep files in order
                         # Try sending with different thumbnail qualities
                         thumbnail_sent = False
                         for thumb_url in thumbnail_urls:
@@ -1378,6 +1459,7 @@ async def drm_handler(bot: Client, m: Message):
                         if pin_topic_mode and t_name and t_name != "Untitled":
                             if last_pinned_topic != t_name:
                                 try:
+                                    await _wait_upload()
                                     if upload_thread_id:
                                         pin_msg = await bot.send_message(channel_id, f"**{t_name}**", reply_to_message_id=upload_thread_id)
                                     else:
@@ -1466,6 +1548,11 @@ async def drm_handler(bot: Client, m: Message):
 
                         if caption == "/cc0":  # default: Index / Title / Topic / Batch / Extracted By
                             cc = cc1 = cczip = ccimg = ccm = cchtml = _clat_caption(count, v_name, t_name, b_name)
+
+                _pipe = _pipeline_kind(url, (is_appx_xor_pdf, is_appx_enc_pdf, is_appx_cloudflare_pdf,
+                                             is_appx_xor_video, is_appx_zip_video, is_appx_hls_live), mpd, keys_string)
+                if not _pipe:
+                    await _wait_upload()
 
                 if "drive" in url:
                     ka = await helper.download(url, name)
@@ -1610,7 +1697,6 @@ async def drm_handler(bot: Client, m: Message):
                                 except: pass
                             success = True
                             count += 1
-                            await asyncio.sleep(1)
                             break
 
                         except Exception as e:
@@ -1681,7 +1767,6 @@ async def drm_handler(bot: Client, m: Message):
                                 except: pass
                             success = True
                             count += 1
-                            await asyncio.sleep(1)
                             break
 
                         except Exception as e:
@@ -1749,7 +1834,6 @@ async def drm_handler(bot: Client, m: Message):
                                 except: pass
                             success = True
                             count += 1
-                            await asyncio.sleep(1)
                             break
 
                         except Exception as e:
@@ -1814,21 +1898,7 @@ async def drm_handler(bot: Client, m: Message):
                         need_referer = True
                         namef = name1
                     else:
-                        if topic == "/yes":
-                            namef = f'{v_name}'
-                        else:
-                            try:
-                                response = requests.get(url)
-                                if response.status_code == 200:
-                                    try:
-                                        data = response.json()
-                                        namef = data.get("title", name1).replace("nn", "")
-                                    except:
-                                        namef = name1
-                                else:
-                                    namef = name1
-                            except:
-                                namef = name1
+                        # (An old title lookup here downloaded the whole PDF a second time and its result was never used.)
                         need_referer = True
                     if "cwmediabkt99" in url:
                         namef = name1
@@ -1877,16 +1947,11 @@ async def drm_handler(bot: Client, m: Message):
                             pdf_dest = f"{namef}.pdf"
                             await helper.direct_download_file(url, pdf_dest, headers=pdf_headers)
 
-                            copy = await send_document_with_fallback(bot,
-                                chat_id=channel_id,
-                                document=pdf_dest,
-                                caption=cc1,
-                                message_thread_id=upload_thread_id
-                            )
-
+                            await _wait_upload()
+                            _up_dir, pdf_dest = _stage_for_upload(pdf_dest, count)
+                            _start_upload(_upload_doc(chat_id=channel_id, document=pdf_dest, caption=cc1,
+                                                      message_thread_id=upload_thread_id), count, namef, _up_dir)
                             count += 1
-                            if os.path.exists(pdf_dest):
-                                os.remove(pdf_dest)
 
                         except FloodWait as e:
                             await m.reply_text(str(e))
@@ -2381,7 +2446,6 @@ async def drm_handler(bot: Client, m: Message):
                             
                             success = True
                             count += 1
-                            await asyncio.sleep(1)
                             break  # Exit retry loop on success
                             
                         except Exception as e:
@@ -2509,7 +2573,10 @@ async def drm_handler(bot: Client, m: Message):
                             if prog:
                                 try: await prog.delete(True)
                                 except: pass
-                            await helper.send_vid(bot, m, cc, filename, vidwatermark, thumb, name, prog, channel_id, message_thread_id=upload_thread_id)
+                            # Upload in the background; the next link starts downloading straight away.
+                            await _wait_upload()
+                            _up_dir, filename = _stage_for_upload(filename, count)
+                            _start_upload(helper.send_vid(bot, m, cc, filename, vidwatermark, thumb, name1, prog, channel_id, message_thread_id=upload_thread_id), count, name1, _up_dir)
                             
                             # Success! Cleanup messages
                             if retry_msg:
@@ -2520,7 +2587,6 @@ async def drm_handler(bot: Client, m: Message):
                             
                             success = True
                             count += 1
-                            await asyncio.sleep(1)
                             break  # Exit retry loop on success
                             
                         except Exception as e:
@@ -2561,6 +2627,10 @@ async def drm_handler(bot: Client, m: Message):
         await m.reply_text(str(e))
         await asyncio.sleep(2)
     finally:
+        try:
+            await _wait_upload()  # last file of the batch
+        except Exception as e_last:
+            print(f"Last upload error: {e_last}")
         globals.processing_request = False
         globals.finish_task(_task_user)
 
