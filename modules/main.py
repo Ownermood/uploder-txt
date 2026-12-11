@@ -73,6 +73,31 @@ bot.add_handler(MessageHandler(auth.remove_user_cmd, filters.command("remove") &
 bot.add_handler(MessageHandler(auth.list_users_cmd, filters.command("users") & filters.private))
 bot.add_handler(MessageHandler(auth.my_plan_cmd, filters.command("plan") & filters.private))
 
+# ── Settings guard ────────────────────────────────────────────────────────────
+# Settings are shared by every user (globals), so only Premium users and admins
+# may open or change them. Runs before the normal handlers (group -1).
+_SETTINGS_CALLBACKS = (
+    r"^(setttings|thummbnail_command|wattermark_command|set_token_command|"
+    r"caption_style_command|file_name_command|viideo_thumbnail_command|"
+    r"pddf_thumbnail_command|add_credit_command|cp_token_command|pw_token_command|"
+    r"cw_token_command|video_watermark_command|pdf_watermark_command|"
+    r"quality_command|quality_\d+|topic_command|resset_command)$"
+)
+
+@bot.on_callback_query(filters.regex(_SETTINGS_CALLBACKS), group=-1)
+async def _settings_guard(client, callback_query):
+    uid = callback_query.from_user.id
+    try:
+        allowed = uid == OWNER or db.is_admin(uid) or db.is_user_authorized(uid, (await client.get_me()).username)
+    except Exception:
+        allowed = False
+    if not allowed:
+        try:
+            await callback_query.answer("🔒 Settings are for Premium users only.", show_alert=True)
+        except Exception:
+            pass
+        callback_query.stop_propagation()
+
 # Register Origin / Graphy Extractor & Login handlers
 origin_handler.register_origin_handlers(bot)
 
@@ -914,6 +939,11 @@ async def call_broadusers_handler(client: Client, message: Message):
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_message(filters.command("cookies") & filters.private)
 async def call_cookies_handler(client: Client, m: Message):
+    # Cookies file is shared by everyone, so only Premium users and admins may replace it.
+    bot_username = (await client.get_me()).username
+    if not (db.is_admin(m.chat.id) or db.is_user_authorized(m.chat.id, bot_username)):
+        await m.reply_text("❌ **Only Premium users can update cookies.**")
+        return
     await cookies_handler(client, m)
 
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,

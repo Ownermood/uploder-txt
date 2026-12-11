@@ -37,8 +37,21 @@ if not getattr(Client, "_compat_patched", False):
         except ListenerTimeout as e:
             raise asyncio.TimeoutError(str(e)) from e
 
+    _orig_get_me = Client.get_me
+
+    @functools.wraps(_orig_get_me)
+    async def get_me(self):
+        # Bot identity never changes while running; Pyrofork fills self.me at
+        # start(). Reuse it so handlers don't call getMe on every message
+        # (that call is what triggers FloodWait under load).
+        me = getattr(self, "me", None)
+        if me is not None:
+            return me
+        return await _orig_get_me(self)
+
     Client.listen = listen
     Client.ask = ask
+    Client.get_me = get_me
     Client._compat_patched = True
 
 listen = Client.listen  # keeps `from compat import listen` style working
