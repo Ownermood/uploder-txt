@@ -2006,7 +2006,7 @@ async def drm_handler(bot: Client, m: Message):
                             
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
                             prog1 = await m.reply_text(Show1, disable_web_page_preview=True)
-                            res_file = await helper.download_asia_video(url,  name)  
+                            res_file = await helper.download_video(url, cmd, name)  
                             filename = res_file  
                             if prog1:
                                 try: await prog1.delete(True)
