@@ -325,6 +325,25 @@ def _clat_caption(count, title, topic_name, batch):
     return "\n\n".join(parts)
 
 
+def _chat_is_forum(chat):
+    """True for a group with topics turned on.
+    Pyrofork marks it as chat.type == ChatType.FORUM (it has no is_forum field)."""
+    if getattr(chat, "is_forum", False):
+        return True
+    kind = getattr(chat, "type", None)
+    return str(getattr(kind, "name", kind) or "").upper() == "FORUM"
+
+
+_NAME_DROP = str.maketrans("", "", "_\t:/+#|@*.")
+
+
+def _file_title(text):
+    """Title used for the file name and the progress messages (same characters
+    dropped as the old name cleanup, brackets kept as they are)."""
+    text = (text or "").translate(_NAME_DROP).replace("https", "").replace("http", "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _msg_link(chat_id, username, msg_id):
     """t.me link to a message or forum topic; None for private chats."""
     if not msg_id:
@@ -675,11 +694,12 @@ async def drm_handler(bot: Client, m: Message):
         topic_index = []          # [(topic name, thread id or header message id)] for the end index
         topic_seen = {}
         last_header_topic = None
+        topic_warned = False      # told the user once that topics could not be made
         bot_username = None
         is_forum = False
         if (autotopic_mode or pin_topic_mode) and channel_id != m.chat.id:
             try:
-                is_forum = bool(getattr(await bot.get_chat(channel_id), "is_forum", False))
+                is_forum = _chat_is_forum(await bot.get_chat(channel_id))
             except Exception as e_chat:
                 print(f"⚠️ Could not read chat {channel_id}: {e_chat}")
         for i in range(arg-1, len(links)):
@@ -921,6 +941,11 @@ async def drm_handler(bot: Client, m: Message):
             # FIX: If name1 matches the protocol (like 'https') or is empty after stripping, assign a default
             if not name1 or name1.lower() in ["https", "http", ""]:
                 name1 = f"Untitled_{int(time.time())}_{str(count).zfill(3)}"
+            # "(Section)(Topic > Title)", "[Section](Title)", "(Topic) Title": name the file and the
+            # progress messages by the title alone; the topic goes in the caption and the topic name.
+            _t_tmp, _v_tmp = _split_topic(links[i][0], name1)
+            if _t_tmp != "Untitled" and _v_tmp and _v_tmp != name1:
+                name1 = _file_title(_v_tmp) or name1
             
             # Encapsulate filename truncation
             # Linux filename limit is 255 bytes. Hindi chars can be 3 bytes.
@@ -961,7 +986,11 @@ async def drm_handler(bot: Client, m: Message):
                                 topic_index.append((cur_topic, upload_thread_id))
                         else:
                             print(f"⚠️ Autotopic: no topic for '{cur_topic}', uploading to General.")
-                    elif autotopic_mode and not (pin_topic_mode and topic == "/yes") and cur_topic != last_header_topic:
+                            if not topic_warned:
+                                topic_warned = True
+                                await bot.send_message(m.chat.id, "⚠️ <b>I couldn't make a topic in that group.</b>\n"
+                                    "Make me admin there with <b>Manage Topics</b> turned on. Until then, files go to General with a header for each topic.")
+                    if autotopic_mode and not upload_thread_id and not (pin_topic_mode and topic == "/yes") and cur_topic != last_header_topic:
                         hdr = await bot.send_message(channel_id, f"<b>📂 {_html.escape(cur_topic)}</b>", parse_mode=ParseMode.HTML)
                         last_header_topic = cur_topic
                         if cur_topic not in topic_seen:

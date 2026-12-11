@@ -13,7 +13,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WANT = {"_leading_groups", "_two_level", "_section_title", "_topic_group",
-        "_split_topic", "_SMALL_CAPS", "_clat_caption", "_msg_link"}
+        "_split_topic", "_SMALL_CAPS", "_clat_caption", "_msg_link",
+        "_chat_is_forum", "_NAME_DROP", "_file_title"}
 
 
 def load_helpers():
@@ -107,3 +108,20 @@ class LayoutTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForumAndTitleTests(unittest.TestCase):
+    def test_forum_from_chat_type(self):
+        forum = types.SimpleNamespace(type=types.SimpleNamespace(name="FORUM"))
+        group = types.SimpleNamespace(type=types.SimpleNamespace(name="SUPERGROUP"))
+        mono = types.SimpleNamespace(type=types.SimpleNamespace(name="MONOFORUM"))
+        self.assertTrue(H["_chat_is_forum"](forum))
+        self.assertFalse(H["_chat_is_forum"](group))
+        self.assertFalse(H["_chat_is_forum"](mono))
+        self.assertTrue(H["_chat_is_forum"](types.SimpleNamespace(is_forum=True)))
+
+    def test_file_title_is_title_only(self):
+        line = "(Legal Reasoning)(Law of Crime > 13-10-2026 Judgement Reading):https://x/y.m3u8"
+        _, title = H["_split_topic"](raw(line), "N1")
+        self.assertEqual(H["_file_title"](title), "13-10-2026 Judgement Reading")
+        self.assertEqual(H["_file_title"]("Part 1: Intro / Basics"), "Part 1 Intro Basics")
