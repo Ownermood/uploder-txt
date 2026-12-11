@@ -62,8 +62,8 @@ async def getcookies_handler(client: Client, m: Message):
 
 #==========================================================================================================================================================================================
 async def ytm_handler(bot: Client, m: Message):
-    globals.processing_request = True
-    globals.cancel_requested = False
+    user_id = m.from_user.id if m.from_user else m.chat.id
+    globals.start_task(user_id)
     editable = await m.reply_text("**Input Type**\n\n<blockquote><b>01 •Send me the .txt file containing YouTube links\n02 •Send Single link or Set of YouTube multiple links</b></blockquote>")
     input: Message = await bot.listen(editable.chat.id)
     if input.document and input.document.file_name.endswith(".txt"):
@@ -83,7 +83,7 @@ async def ytm_handler(bot: Client, m: Message):
              await m.reply_text("**Invalid file input.**")
              if os.path.exists(x):
                  os.remove(x)
-             globals.processing_request = False
+             globals.finish_task(user_id)
              return
 
         await editable.edit(f"**•ᴛᴏᴛᴀʟ 🔗 ʟɪɴᴋs ғᴏᴜɴᴅ ᴀʀᴇ --__{len(links)}__--\n•sᴇɴᴅ ғʀᴏᴍ ᴡʜᴇʀᴇ ʏᴏᴜ ᴡᴀɴᴛ ᴛᴏ ᴅᴏᴡɴʟᴏᴀᴅ...")
@@ -120,17 +120,17 @@ async def ytm_handler(bot: Client, m: Message):
         await input.delete(True)
     else:
         await m.reply_text("**Invalid input. Send either a .txt file or YouTube links set**")
-        globals.processing_request = False
+        globals.finish_task(user_id)
         return
  
     try:
         ck_arg = f'--cookies "{cookies_file_path}"' if cookies_file_path and os.path.isfile(cookies_file_path) and os.path.getsize(cookies_file_path) > 0 else ""
         aria_arg = '--external-downloader aria2c --downloader-args "aria2c: -x 16 -j 16 -k 1M -s 16"' if shutil.which("aria2c") else ""
         for i in range(arg-1, len(links)):  # Iterate over each link
-            if globals.cancel_requested:
+            if globals.is_cancel_requested(user_id):
                 await m.reply_text("🚦**STOPPED**🚦")
-                globals.processing_request = False
-                globals.cancel_requested = False
+                globals.finish_task(user_id)
+                
                 return
             Vxy = links[i][1].replace("www.youtube-nocookie.com/embed/", "youtu.be/").replace("www.youtube.com/embed/", "youtu.be/").replace("youtube.com/embed/", "youtu.be/")
             url = "https://" + Vxy
@@ -175,8 +175,8 @@ async def ytm_handler(bot: Client, m: Message):
     except Exception as e:
         await m.reply_text(f"<b>Failed Reason:</b>\n<blockquote><b>{str(e)}</b></blockquote>")
     finally:
-        globals.processing_request = False
-        await m.reply_text("<blockquote><b>All YouTube Music Download Successfully</b></blockquote>")
+        globals.finish_task(user_id)
+        await m.reply_text("<blockquote><b>YouTube Music task finished</b></blockquote>")
 
 #========================================================================================================================================================================================================
 async def y2t_handler(bot: Client, message: Message):

@@ -453,6 +453,8 @@ async def drm_handler(bot: Client, m: Message):
     failed_count = 0
     count =int(raw_text)    
     arg = int(raw_text)
+    _task_user = m.chat.id
+    globals.start_task(_task_user)
     try:
         last_pinned_topic = None
         last_msg_time = 0
@@ -460,7 +462,7 @@ async def drm_handler(bot: Client, m: Message):
             ytf = f"b[height<={raw_text2}]/bv[height<={raw_text2}]+ba/b/bv+ba"
             keys_string = ""
             mpd = None
-            if globals.cancel_requested:
+            if globals.cancel_requested or globals.is_cancel_requested(_task_user):
                 await m.reply_text("🚦**STOPPED**🚦")
                 globals.processing_request = False
                 globals.cancel_requested = False
@@ -2374,6 +2376,7 @@ async def drm_handler(bot: Client, m: Message):
         await asyncio.sleep(2)
     finally:
         globals.processing_request = False
+        globals.finish_task(_task_user)
 
     success_count = len(links) - failed_count
     video_count = v2_count + mpd_count + m3u8_count + yt_count + drm_count + zip_count + other_count

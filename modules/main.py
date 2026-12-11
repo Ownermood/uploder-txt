@@ -3,6 +3,7 @@ import re
 import sys
 import time
 import asyncio
+
 # Python 3.12+/3.14 compatibility for Pyrogram/pyromod sync-to-async wrappers
 try:
     asyncio.get_event_loop()
@@ -139,12 +140,8 @@ async def start(bot, m: Message):
             else:
                 await msg.edit_text(text, reply_markup=reply_markup, disable_web_page_preview=True)
 
-        await asyncio.sleep(0.6)
-        await edit_msg(f"<b>👋 Hey {name}!</b>\n\n🔍 <i>Checking your plan…</i>\n<code>▰▰▰▰▰▰▰▱▱▱</code>")
-
         is_authorized = db.is_user_authorized(user_id, bot_username)
         is_admin = db.is_admin(user_id)
-        await asyncio.sleep(0.6)
 
         if is_admin:
             status = "👑 <b>Plan :</b> Owner / Admin\n"
@@ -495,7 +492,7 @@ async def handle_token(client, callback_query):
     input_msg = await bot.listen(editable.chat.id)
     try:
         if input_msg.text.lower() == "/d":
-            globals.cwtoken = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpYXQiOjE3MjQyMzg3OTEsImNvbiI6eyJpc0FkbWluIjpmYWxzZSwiYXVzZXIiOiJVMFZ6TkdGU2NuQlZjR3h5TkZwV09FYzBURGxOZHowOSIsImlkIjoiZEUxbmNuZFBNblJqVEROVmFWTlFWbXhRTkhoS2R6MDkiLCJmaXJzdF9uYW1lIjoiYVcxV05ITjVSemR6Vm10ak1WUlBSRkF5ZVNzM1VUMDkiLCJlbWFpbCI6Ik5Ga3hNVWhxUXpRNFJ6VlhiR0ppWTJoUk0wMVdNR0pVTlU5clJXSkRWbXRMTTBSU2FHRnhURTFTUlQwPSIsInBob25lIjoiVUhVMFZrOWFTbmQ1ZVcwd1pqUTViRzVSYVc5aGR6MDkiLCJhdmF0YXIiOiJLM1ZzY1M4elMwcDBRbmxrYms4M1JEbHZla05pVVQwOSIsInJlZmVycmFsX2NvZGUiOiJOalZFYzBkM1IyNTBSM3B3VUZWbVRtbHFRVXAwVVQwOSIsImRldmljZV90eXBlIjoiYW5kcm9pZCIsImRldmljZV92ZXJzaW9uIjoiUShBbmRyb2lkIDEwLjApIiwiZGV2aWNlX21vZGVsIjoiU2Ftc3VuZyBTTS1TOTE4QiIsInJlbW90ZV9hZGRyIjoiNTQuMjI2LjI1NS4xNjMsIDU0LjIyNi4yNTUuMTYzIn19.snDdd-PbaoC42OUhn5SJaEGxq0VzfdzO49WTmYgTx8ra_Lz66GySZykpd2SxIZCnrKR6-R10F5sUSrKATv1CDk9ruj_ltCjEkcRq8mAqAytDcEBp72-W0Z7DtGi8LdnY7Vd9Kpaf499P-y3-godolS_7ixClcYOnWxe2nSVD5C9c5HkyisrHTvf6NFAuQC_FD3TzByldbPVKK0ag1UnHRavX8MtttjshnRhv5gJs5DQWj4Ir_dkMcJ4JaVZO3z8j0OxVLjnmuaRBujT-1pavsr1CCzjTbAcBvdjUfvzEhObWfA1-Vl5Y4bUgRHhl1U-0hne4-5fF0aouyu71Y6W0eg'
+            globals.cwtoken = os.getenv("CW_TOKEN_DEFAULT", "")
             await editable.edit(f"✅ Carrerwill Token set successfully as default !", reply_markup=keyboard)
 
         else:
@@ -636,7 +633,7 @@ async def credit(client, callback_query):
             globals.thumb = '/d'
             globals.CR = f"{CREDIT}"
             globals.CR_LINK = f"{CREDIT_LINK}"
-            globals.cwtoken = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpYXQiOjE3MjQyMzg3OTEsImNvbiI6eyJpc0FkbWluIjpmYWxzZSwiYXVzZXIiOiJVMFZ6TkdGU2NuQlZjR3h5TkZwV09FYzBURGxOZHowOSIsImlkIjoiZEUxbmNuZFBNblJqVEROVmFWTlFWbXhRTkhoS2R6MDkiLCJmaXJzdF9uYW1lIjoiYVcxV05ITjVSemR6Vm10ak1WUlBSRkF5ZVNzM1VUMDkiLCJlbWFpbCI6Ik5Ga3hNVWhxUXpRNFJ6VlhiR0ppWTJoUk0wMVdNR0pVTlU5clJXSkRWbXRMTTBSU2FHRnhURTFTUlQwPSIsInBob25lIjoiVUhVMFZrOWFTbmQ1ZVcwd1pqUTViRzVSYVc5aGR6MDkiLCJhdmF0YXIiOiJLM1ZzY1M4elMwcDBRbmxrYms4M1JEbHZla05pVVQwOSIsInJlZmVycmFsX2NvZGUiOiJOalZFYzBkM1IyNTBSM3B3VUZWbVRtbHFRVXAwVVQwOSIsImRldmljZV90eXBlIjoiYW5kcm9pZCIsImRldmljZV92ZXJzaW9uIjoiUShBbmRyb2lkIDEwLjApIiwiZGV2aWNlX21vZGVsIjoiU2Ftc3VuZyBTTS1TOTE4QiIsInJlbW90ZV9hZGRyIjoiNTQuMjI2LjI1NS4xNjMsIDU0LjIyNi4yNTUuMTYzIn19.snDdd-PbaoC42OUhn5SJaEGxq0VzfdzO49WTmYgTx8ra_Lz66GySZykpd2SxIZCnrKR6-R10F5sUSrKATv1CDk9ruj_ltCjEkcRq8mAqAytDcEBp72-W0Z7DtGi8LdnY7Vd9Kpaf499P-y3-godolS_7ixClcYOnWxe2nSVD5C9c5HkyisrHTvf6NFAuQC_FD3TzByldbPVKK0ag1UnHRavX8MtttjshnRhv5gJs5DQWj4Ir_dkMcJ4JaVZO3z8j0OxVLjnmuaRBujT-1pavsr1CCzjTbAcBvdjUfvzEhObWfA1-Vl5Y4bUgRHhl1U-0hne4-5fF0aouyu71Y6W0eg'
+            globals.cwtoken = os.getenv("CW_TOKEN_DEFAULT", "")
             globals.cptoken = "cptoken"
             globals.pwtoken = "pwtoken"
             globals.vidwatermark = '/d'
@@ -899,14 +896,10 @@ async def cancel_handler(client: Client, m: Message):
         )
         return
     else:
-        if globals.processing_request:
-            globals.cancel_requested = True
-            await m.delete()
-            cancel_message = await m.reply_text("**🚦 Process cancel request received. Stopping after current process...**")
-            await asyncio.sleep(30)  # 30 second wait
-            await cancel_message.delete()
+        if globals.request_cancel(m.from_user.id):
+            await m.reply_text("**🚦 Process cancel request received. Stopping after current process...**")
         else:
-            await m.reply_text("**⚡ No active process to cancel.**")
+            await m.reply_text("**⚡ You have no active process to cancel.**")
             
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_message(filters.command("broadcast") & filters.private)
@@ -1013,7 +1006,7 @@ async def status_command(client: Client, m: Message):
         f"💾 **Disk** : `{disk.percent:.1f}%` free `{disk.free // 1024**3} GB`\n"
         f"📂 **Temp** : `{dl_size // 1024**2} MB` in downloads/\n"
         f"⏱️ **Uptime** : `{h}h {mn}m`\n"
-        f"🔄 **Processing** : `{'Yes 🔴' if globals.processing_request else 'No 🟢'}`\n"
+        f"🔄 **Processing** : `{'Yes 🔴' if globals.is_processing() else 'No 🟢'}`\n"
     )
     await m.reply_text(text)
 
