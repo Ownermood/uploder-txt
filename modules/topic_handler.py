@@ -2,7 +2,6 @@
 import aiohttp
 import asyncio
 from vars import BOT_TOKEN
-from pyrogram.errors import FloodWait
 
 # Cache to store topic_name -> thread_id mapping to avoid API spam
 # Format: { chat_id: { "Topic Name": thread_id } }

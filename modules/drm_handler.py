@@ -5,69 +5,36 @@ import sys
 # Ensure root is in path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import m3u8
-import json
 import time
-import pytz
 import asyncio
 import requests
-import subprocess
 import urllib
 import urllib.parse
-import yt_dlp
 import tgcrypto
 import cloudscraper
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
-from base64 import b64encode, b64decode
 
-from topic_handler import get_or_create_forum_topic, extract_autotopic_name, send_document_with_fallback, send_video_with_fallback, send_photo_with_fallback
-from bs4 import BeautifulSoup
+from topic_handler import get_or_create_forum_topic, send_document_with_fallback, send_photo_with_fallback
 import saini as helper
 import cw_helper
 import globals
 from db import db
-from broadcast import broadcast_handler, broadusers_handler
-from text_handler import text_to_txt
-from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookies_handler
-from utils import progress_bar, diagnose_failure, shell_safe_url, shell_safe_name
+from utils import diagnose_failure, shell_safe_url, shell_safe_name
 import ui
-from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, cookies_file_path
-from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip
+from vars import OWNER, CREDIT, CREDIT_LINK
+from vars import api_url, api_token
 from aiohttp import ClientSession
-from subprocess import getstatusoutput
-from aiohttp import web
-import random
 import compat  # noqa: F401  (pyrofork listen/ask shim)
-from pyrogram import Client, filters
+from pyrogram import Client
 from pyrogram.enums import ParseMode
-from pyrogram.types import Message, InputMediaPhoto
-from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated
+from pyrogram.types import Message
+from pyrogram.errors import FloodWait
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-import aiohttp
-import aiofiles
-import zipfile
 import shutil
 from urllib.parse import urlparse, parse_qs
 import base64
 from custom_cipher import B64Cipher, Secret
 from cp_encn import decrypt_cp_encn_video
-from appx_al import (
-    decrypt_aes_link,
-    is_node_link,
-    resolve_isp_link,
-    resolve_node_link,
-    decrypt_xor,
-    download_xor_pdf,
-    download_encrypted_pdf,
-    download_cloudflare_pdf,
-    zip_to_video,
-    classify_appx_link,
-    get_ytdlp_appx_header_args,
-    get_appx_headers,
-    deobfuscate_ts,
-    AppxLinkInfo,
-)
+from appx_al import is_node_link, resolve_isp_link, resolve_node_link, decrypt_xor, download_xor_pdf, download_cloudflare_pdf, zip_to_video, classify_appx_link, get_ytdlp_appx_header_args
 
 # Classplus Headers for API calls
 cp_headers = {
@@ -151,44 +118,6 @@ def youtube_format(raw_text2):
 # ---------------------------------------------------------
 # YOUTUBE DOWNLOAD HANDLER (TURBO — aria2c + 16 threads + native fallback)
 # ---------------------------------------------------------
-async def download_youtube(url, ytf, name, cookies=None):
-    output_file = f"{name}.mp4"
-    cmd = _ytdlp_cmd(ytf, url, output_file, cookies=cookies, use_aria=True)
-
-    try:
-        process = await asyncio.create_subprocess_shell(
-            cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0 or not os.path.exists(output_file):
-            if shutil.which("aria2c"):
-                cmd_fb = _ytdlp_cmd(ytf, url, output_file, cookies=cookies, use_aria=False)
-                process = await asyncio.create_subprocess_shell(
-                    cmd_fb,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
-                )
-                stdout, stderr = await process.communicate()
-
-        if process.returncode == 0:
-            if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
-                print(f"YouTube download complete: {output_file}")
-                return output_file
-            else:
-                print("Download finished but file missing.")
-                return None
-        else:
-            print("YouTube download failed:")
-            print(stderr.decode(errors="ignore"))
-            return None
-
-    except Exception as e:
-        print(f"Error during YouTube download: {e}")
-        return None
 _QUALITY_RES = {"144": "256x144", "240": "426x240", "360": "640x360",
                 "480": "854x480", "720": "1280x720", "1080": "1920x1080"}
 

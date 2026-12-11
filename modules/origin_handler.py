@@ -15,14 +15,7 @@ from pyrogram.handlers import CallbackQueryHandler, MessageHandler
 from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from db import db as main_db
-from origin_client import (
-    ALLOWED_QUALITIES,
-    BASE as ORIGIN_BASE_URL,
-    DEFAULT_QUALITY,
-    OriginClient,
-    download_valid_thumbnail,
-    is_valid_image,
-)
+from origin_client import ALLOWED_QUALITIES, BASE as ORIGIN_BASE_URL, DEFAULT_QUALITY, OriginClient, is_valid_image
 from topic_handler import (
     get_or_create_forum_topic,
     send_document_with_fallback,

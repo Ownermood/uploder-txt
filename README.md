@@ -28,16 +28,44 @@
 ```bash
 pkg update -y && pkg install -y python git ffmpeg aria2 clang
 git clone https://github.com/Ownermood/uploder-txt && cd uploder-txt
-pip install -r sainibots.txt
+pip install -r requirements.txt
 cp .env.example .env && nano .env      # fill API_ID, API_HASH, BOT_TOKEN (MONGO_URL optional)
-python3 modules/main.py
+./start.sh                             # same as: python3 modules/main.py
 ```
 
 - Only `API_ID`, `API_HASH`, `BOT_TOKEN` are required. If one is missing or wrong, the bot prints exactly which one and stops.
 - No `MONGO_URL`? The bot saves users and settings in `local_bot_db.json` on the phone.
 - On a phone, set `DOWNLOAD_WORKERS=8` and `MAX_CONCURRENT_JOBS=2` in `.env` so it doesn't overheat or run out of memory.
 - DRM videos also need `mp4decrypt` (Bento4) on PATH; everything else works without it.
-- Update later: `git pull && pip install -r sainibots.txt`.
+- Update later: `./start.sh update` (gets the latest code and packages, then starts the bot).
+
+---
+
+## 🗂️ Project layout
+
+```
+modules/        bot code (start: modules/main.py)
+  main.py         commands and buttons
+  drm_handler.py  TXT upload flow (links, captions, topics)
+  saini.py        download, watermark and upload helpers
+  topic_handler.py  forum topics in groups
+  origin_*.py     Origin / Graphy login and batches
+  settings_menu.py, ui.py, globals.py, vars.py  settings, UI, config
+assets/         vidwater.ttf (watermark font)
+tests/          checks for TXT parsing and captions
+app.py          small health page for Docker / Render
+db.py           MongoDB (or local_bot_db.json when MONGO_URL is empty)
+start.sh        start or update the bot
+requirements.txt  Python packages
+```
+
+Before you push a change, run:
+
+```bash
+python3 -m compileall -q modules app.py db.py tests && python3 -m unittest discover -s tests
+```
+
+GitHub runs the same checks on every push.
 
 ---
 

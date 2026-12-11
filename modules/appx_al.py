@@ -8,15 +8,13 @@ import os
 import re
 import json
 import base64
-import asyncio
-import requests
 import aiohttp
 import aiofiles
 import shutil
 import tempfile
 import zipfile
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad

@@ -1,5 +1,4 @@
 import os
-import re
 import sys
 import time
 import asyncio
@@ -10,24 +9,13 @@ try:
 except RuntimeError:
     asyncio.set_event_loop(asyncio.new_event_loop())
 import json
-import pytz
 import requests
 # Add root directory to path to allow imports from root modules
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import m3u8
-import subprocess
 import urllib
-import urllib.parse
-import yt_dlp
 import tgcrypto
-import cloudscraper
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
-from base64 import b64encode, b64decode
 from logs import logging
-from bs4 import BeautifulSoup
-import saini as helper
 from html_handler import html_handler
 from drm_handler import drm_handler
 import globals
@@ -40,24 +28,13 @@ from youtube_handler import ytm_handler, y2t_handler, getcookies_handler, cookie
 import origin_handler
 import settings_menu
 import ui
-from utils import progress_bar
-from vars import api_url, api_token, token_cp, adda_token, photologo, photoyt, photocp, photozip, START_PIC
-from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, CREDIT_LINK, OWNER_ID, ADMINS, AUTH_MESSAGES, cookies_file_path
-from aiohttp import ClientSession
-from subprocess import getstatusoutput
-from aiohttp import web
-import random
+from vars import START_PIC
+from vars import API_ID, API_HASH, BOT_TOKEN, OWNER, CREDIT, OWNER_ID, ADMINS
 import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client, filters
-from pyrogram.types import Message, InputMediaPhoto
-from pyrogram.errors import FloodWait, PeerIdInvalid, UserIsBlocked, InputUserDeactivated
-from pyrogram.errors.exceptions.bad_request_400 import StickerEmojiInvalid
+from pyrogram.types import Message
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-import aiohttp
-import aiofiles
-import zipfile
 import shutil
-import ffmpeg
 
 # Initialize the bot
 bot = Client(
@@ -465,7 +442,7 @@ async def _auto_cleanup():
 # .....,.....,.......,...,.......,....., .....,.....,.......,...,.......,.....,
 @bot.on_message(filters.command(["status", "ping"]) & filters.private)
 async def status_command(client: Client, m: Message):
-    import psutil, platform
+    import psutil
     cpu    = psutil.cpu_percent(interval=0.5)
     ram    = psutil.virtual_memory()
     disk   = psutil.disk_usage("/")
@@ -557,7 +534,6 @@ def notify_owner():
         print(f"[STARTUP] notify_owner warning: {e}", flush=True)
 
 
-import traceback as _traceback
 import logging as _logging
 
 def _handle_unhandled_exception(exc_type, exc_value, exc_tb):

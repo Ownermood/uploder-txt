@@ -37,9 +37,9 @@ RUN wget -q https://github.com/axiomatic-systems/Bento4/archive/v1.6.0-639.zip \
     && rm -rf Bento4-1.6.0-639 v1.6.0-639.zip
 
 # ── Python deps ─────────────────────────────────────────────────────────────────
-COPY sainibots.txt .
+COPY requirements.txt .
 RUN pip install --upgrade pip \
-    && pip install -r sainibots.txt \
+    && pip install -r requirements.txt \
     && pip install -U "yt-dlp[default]" psutil
 
 # ── App files ────────────────────────────────────────────────────────────────────

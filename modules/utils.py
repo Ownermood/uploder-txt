@@ -1,13 +1,10 @@
 import re
-import random
 import time
-import math
-import os
 import asyncio
 import collections
 from vars import CREDIT
 from pyrogram.errors import FloodWait
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 class Timer:  
     def __init__(self, time_between=4):  

@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timedelta
-from typing import Optional, Dict, List, Union
+from typing import Optional, List
 from pymongo import MongoClient, errors
 from pymongo.database import Database as MongoDatabase
 from pymongo.collection import Collection
@@ -12,7 +12,6 @@ import colorama
 from colorama import Fore, Style
 import time
 import certifi
-from typing_extensions import Literal
 
 # Init colors for Windows
 colorama.init()

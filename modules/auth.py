@@ -1,24 +1,12 @@
 from pyrogram import Client, filters
-from pyrogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
-from pyrogram.handlers import MessageHandler
+from pyrogram.types import Message
 from datetime import datetime
-import asyncio
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from db import db
 from vars import *
-
-async def handle_subscription_end(client: Client, user_id: int):
-    try:
-        await client.send_message(
-            user_id,
-            "**⚠️ Subscription Ended**\n"
-            "Your access has expired. Contact admin to renew."
-        )
-    except Exception:
-        pass
 
 # Command to add a new user
 async def add_user_cmd(client: Client, message: Message):
@@ -189,16 +177,3 @@ list_users_handler = filters.command("users") & filters.private, list_users_cmd
 my_plan_handler = filters.command("plan") & filters.private, my_plan_cmd
 
 # Decorator for checking user authorization
-def check_auth():
-    def decorator(func):
-        async def wrapper(client, message, *args, **kwargs):
-            bot_info = await client.get_me()
-            bot_username = bot_info.username
-            if not db.is_user_authorized(message.from_user.id, bot_username):
-                return await message.reply(
-                    "**❌ Access Denied**\n"
-                    "Contact admin to get access."
-                )
-            return await func(client, message, *args, **kwargs)
-        return wrapper
-    return decorator

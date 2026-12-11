@@ -2,13 +2,11 @@ import re
 import os
 import shutil
 import requests
-import subprocess
 import asyncio
 import yt_dlp
 import compat  # noqa: F401  (pyrofork listen/ask shim)
 from pyrogram import Client
 from pyrogram.types import Message
-from pyrogram.errors import FloodWait
 from vars import CREDIT, cookies_file_path
 import globals
 from utils import shell_safe_url, shell_safe_name

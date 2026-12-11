@@ -1,9 +1,7 @@
 import os
 import re
 import asyncio
-import requests
-import subprocess
-from pyrogram import Client, filters
+from pyrogram import Client
 from pyrogram.types import Message
 
 async def text_to_txt(bot: Client, message: Message):
