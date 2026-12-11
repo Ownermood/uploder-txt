@@ -1302,7 +1302,6 @@ async def drm_handler(bot: Client, m: Message):
                             yt_caption = _clat_caption(count, v_name, t_name, b_name)
 
                         # Create inline button
-                        from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
                         keyboard = InlineKeyboardMarkup([
                             [InlineKeyboardButton("▶️ Play Video", url=url)]
                         ])
@@ -1675,7 +1674,6 @@ async def drm_handler(bot: Client, m: Message):
                             await helper.send_vid(bot, m, cc, filename, vidwatermark, thumb, name, prog, channel_id, message_thread_id=upload_thread_id)
 
                             # Cleanup temp directory
-                            import shutil
                             shutil.rmtree(out_dir, ignore_errors=True)
 
                             if retry_msg:
@@ -1692,7 +1690,6 @@ async def drm_handler(bot: Client, m: Message):
                                 except: pass
                             # Cleanup temp directory on failure too
                             try:
-                                import shutil
                                 shutil.rmtree(f"appx_zip_{count}", ignore_errors=True)
                             except: pass
                             current_error_msg = await bot.send_message(channel_id, f'⚠️**ZIP Processing Failed**⚠️\n**Name** =>> `{str(count).zfill(3)} {name1}`\n**Url** =>> {url}\n\n<blockquote expandable><i><b>Failed Reason: {str(e)}</b></i></blockquote>{diagnose_failure(e, url)}', disable_web_page_preview=True)
