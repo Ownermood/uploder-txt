@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import urllib.parse
 from typing import Any, Optional
 
 from pyrogram import Client, filters
@@ -745,7 +746,11 @@ async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain:
             raw_dom = (dom_msg.text or "").strip().rstrip("/")
             if not raw_dom.startswith(("http://", "https://")):
                 raw_dom = f"https://{raw_dom}"
-            base_url = raw_dom
+            _p = urllib.parse.urlparse(raw_dom)
+            if not _p.netloc or "." not in _p.netloc:
+                await bot.send_message(chat_id, "❌ Invalid site URL. Tap Login again to retry.", reply_markup=_welcome_kb())
+                return
+            base_url = f"{_p.scheme}://{_p.netloc}"
 
         email_msg = await bot.ask(chat_id, "📧 Send your registered **Email**:", timeout=120)
         email = (email_msg.text or "").strip()
@@ -788,7 +793,7 @@ async def _do_login_flow(bot: Client, user_id: int, chat_id: int, custom_domain:
             f"❌ Login Failed: {html.escape(str(exc))[:500]}" + diagnose_failure(exc, origin=True),
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔄 Retry Login", callback_data="og_login_origin")],
+                [InlineKeyboardButton("🔄 Retry Login", callback_data="og_login_custom" if custom_domain else "og_login_origin")],
                 [InlineKeyboardButton("🏠 Main Menu", callback_data="back_to_main_menu")],
             ]),
         )

@@ -139,6 +139,8 @@ class OriginClient:
         self.base_url = clean_base
         self._auth_lock = threading.RLock()
         self._apk_key_cache: dict[str, bytes] = {}
+        self._last_auth = 0.0
+        self._tl = threading.local()
         self.opener: Any = self._authenticate()
         self.auth_token = self._fetch_auth_token()
         if self.course_id:
@@ -161,7 +163,8 @@ class OriginClient:
                 sess.mount("https://", adapter)
                 sess.mount("http://", adapter)
                 sess.headers.update({"User-Agent": ua, "Referer": referer})
-                sess.get(f"{self.base_url}/t/public/login?v3&type=phoneOtp&url=", timeout=20)
+                first = sess.get(f"{self.base_url}/t/public/login?v3&type=phoneOtp&url=", timeout=20)
+                self._adopt_site_host(getattr(first, "url", "") or "")
                 resp = sess.post(
                     f"{self.base_url}/s/authenticate",
                     data={
@@ -180,7 +183,9 @@ class OriginClient:
                 cj = http.cookiejar.CookieJar()
                 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
                 op.addheaders = [("User-Agent", ua), ("Referer", referer)]
-                op.open(f"{self.base_url}/t/public/login?v3&type=phoneOtp&url=", timeout=20).read()
+                first_obj = op.open(f"{self.base_url}/t/public/login?v3&type=phoneOtp&url=", timeout=20)
+                first_obj.read()
+                self._adopt_site_host(getattr(first_obj, "geturl", lambda: "")() or "")
                 resp_obj = op.open(
                     urllib.request.Request(
                         f"{self.base_url}/s/authenticate",
@@ -222,16 +227,70 @@ class OriginClient:
             ):
                 raise RuntimeError("Invalid email or password.")
 
+            # The site answers a wrong password with its login page, not an error,
+            # so ask for the profile page: a signed-out session is sent back to login.
+            if self._lands_on_login(client_obj, f"{self.base_url}/t/u/myprofile"):
+                raise RuntimeError("Login rejected by the site: wrong email or password.")
+
+            self._last_auth = time.time()
             return client_obj
 
-    def _http_get_bytes(self, url: str, headers: Optional[dict[str, str]] = None, timeout: int = 20) -> bytes:
+    @staticmethod
+    def _is_login_url(url: str) -> bool:
+        return "/public/login" in (url or "").lower()
+
+    def _adopt_site_host(self, final_url: str) -> None:
+        """Use the host the site redirected to (example.com -> www.example.com).
+
+        A POST sent to the old host is redirected as a GET and the login is lost."""
+        parsed = urllib.parse.urlparse(final_url or "")
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return
+        cur = urllib.parse.urlparse(self.base_url)
+        bare = lambda host: (host or "").lower().removeprefix("www.")
+        if bare(parsed.netloc) != bare(cur.netloc):
+            return  # only follow www / https changes on the same site
+        new_base = f"{parsed.scheme}://{parsed.netloc}"
+        if new_base.lower() != self.base_url.lower():
+            self.base_url = new_base
+
+    def _lands_on_login(self, client_obj: Any, url: str) -> bool:
+        try:
+            if hasattr(client_obj, "get"):
+                final_url = client_obj.get(url, timeout=20).url or ""
+            else:
+                r = client_obj.open(url, timeout=20)
+                r.read()
+                final_url = r.geturl() or ""
+        except Exception:
+            return False  # network trouble is not proof of a wrong password
+        return self._is_login_url(final_url)
+
+    def _http_get_once(self, url: str, headers: Optional[dict[str, str]], timeout: int) -> tuple[bytes, str]:
         op = self.opener
         if hasattr(op, "get"):
             resp = op.get(url, headers=headers or {}, timeout=timeout)
             resp.raise_for_status()
-            return resp.content
+            return resp.content, (resp.url or "")
         req = urllib.request.Request(url, headers=headers or {})
-        return op.open(req, timeout=timeout).read()
+        r = op.open(req, timeout=timeout)
+        return r.read(), (r.geturl() or "")
+
+    def _http_get_bytes(self, url: str, headers: Optional[dict[str, str]] = None, timeout: int = 20) -> bytes:
+        body, final_url = self._http_get_once(url, headers, timeout)
+        # Session expired: the site sends us to its login page. Sign in again once and retry.
+        if self._is_login_url(final_url) and not self._is_login_url(url) and not getattr(self._tl, "busy", False):
+            self._tl.busy = True
+            try:
+                with self._auth_lock:
+                    if time.time() - self._last_auth > 30:  # other threads may have just done it
+                        self._reauthenticate()
+                body, final_url = self._http_get_once(url, headers, timeout)
+            finally:
+                self._tl.busy = False
+            if self._is_login_url(final_url):
+                raise RuntimeError("Origin session expired and login again failed. Please login again.")
+        return body
 
     def _reauthenticate(self) -> None:
         with self._auth_lock:
