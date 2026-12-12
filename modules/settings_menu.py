@@ -36,13 +36,34 @@ def _caption_name():
     return {"/cc0": "Index", "/cc1": "Style 1", "/cc2": "Style 2"}.get(globals.caption, "Style 3")
 
 
+CUSTOM_THUMB = os.path.abspath(os.path.join("settings_media", "custom_thumb.jpg"))
+
+
 def _thumb_name():
     t = globals.thumb or "/d"
     if t == "/d":
         return "Auto (from video)"
-    if t.startswith(("http://", "https://")):
+    if t.startswith(("http://", "https://")) or t == CUSTOM_THUMB:
         return "Custom image"
     return "Send as file"
+
+
+def _is_image_msg(msg):
+    if getattr(msg, "photo", None):
+        return True
+    doc = getattr(msg, "document", None)
+    return bool(doc and (getattr(doc, "mime_type", "") or "").startswith("image/"))
+
+
+async def _save_thumb_photo(client, msg):
+    """Download a sent photo (or image file) as the custom thumbnail. Returns the path or None."""
+    os.makedirs(os.path.dirname(CUSTOM_THUMB), exist_ok=True)
+    try:
+        path = await client.download_media(msg, file_name=CUSTOM_THUMB)
+    except Exception as e:
+        print(f"Thumbnail photo download failed: {e}")
+        return None
+    return path if path and os.path.isfile(path) else None
 
 
 def _token_state(value, unset):
@@ -146,8 +167,8 @@ async def thumb_page(client, cq):
     await ui.render(cq.message, (
         f"<b>🌅 Thumbnail</b>\n{LINE}\n"
         f"Now: <b>{_thumb_name()}</b>\n\n"
-        "<b>Auto</b> — taken from the video\n<b>Image link</b> — your own picture\n<b>Send as file</b> — upload videos as documents"
-    ), kb(btn("🖼 Auto", "th|auto"), btn("🔗 Image link", "th|url"), btn("📄 Send as file", "th|file"), BACK_SETTINGS))
+        "<b>Auto</b> — taken from the video\n<b>Your image</b> — send a photo or an image link\n<b>Send as file</b> — upload videos as documents"
+    ), kb(btn("🖼 Auto", "th|auto"), btn("🔗 Your image", "th|url"), btn("📄 Send as file", "th|file"), BACK_SETTINGS))
     await ui.answer(cq)
 
 
@@ -158,11 +179,31 @@ async def thumb_set(client, cq):
     elif choice == "file":
         globals.thumb = "No"
     elif choice == "url":
-        text = await ask(client, cq, f"<b>🔗 Send the image link</b>\n{LINE}\nIt must start with http:// or https://")
-        if text and text.startswith(("http://", "https://")):
-            globals.thumb = text
-        elif text:
-            return await show_settings(cq, "⚠️ That is not a link")
+        await ui.render(cq.message, f"<b>🖼 Send your thumbnail</b>\n{LINE}\nSend a photo, or an image link (http:// or https://)",
+                        kb(BACK_SETTINGS))
+        await ui.answer(cq)
+        kind, got = await ui.wait_input(client, cq.message, cq.from_user.id, timeout=90, keep=True)
+        if kind != "text" or not got:
+            return await show_settings(cq)
+        if _is_image_msg(got):
+            path = await _save_thumb_photo(client, got)
+            try:
+                await got.delete()
+            except Exception:
+                pass
+            if not path:
+                return await show_settings(cq, "⚠️ Could not save that photo, try again")
+            globals.thumb = path
+        else:
+            text = (got.text or "").strip()
+            try:
+                await got.delete()
+            except Exception:
+                pass
+            if text.startswith(("http://", "https://")):
+                globals.thumb = text
+            else:
+                return await show_settings(cq, "⚠️ Send a photo or an image link")
     await show_settings(cq, f"✅ Thumbnail: {_thumb_name()}")
 
 

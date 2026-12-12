@@ -49,7 +49,7 @@ async def answer(callback_query, text=None, alert=False):
         pass
 
 
-async def wait_input(client, message, user_id, timeout=90):
+async def wait_input(client, message, user_id, timeout=90, keep=False):
     """Wait for the user's next text message in this chat, or a button press on
     `message`. Returns ("text", Message), ("button", CallbackQuery) or
     ("timeout", None). The user's text message is deleted to keep the chat clean."""
@@ -77,10 +77,11 @@ async def wait_input(client, message, user_id, timeout=90):
         if t is t_btn:
             await answer(result)
             return "button", result
-        try:
-            await result.delete()
-        except Exception:
-            pass
+        if not keep:  # keep=True: the caller still needs the message (e.g. to download a photo)
+            try:
+                await result.delete()
+            except Exception:
+                pass
         return "text", result
     return "timeout", None
 
