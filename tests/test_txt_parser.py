@@ -12,7 +12,7 @@ import types
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WANT = {"_leading_groups", "_two_level", "_section_title", "_topic_group",
+WANT = {"_dm_bar", "_dm_card", "_dm_started", "_dm_done", "_leading_groups", "_two_level", "_section_title", "_topic_group",
         "_split_topic", "_SMALL_CAPS", "_clat_caption", "_msg_link",
         "_chat_is_forum", "_NAME_DROP", "_file_title", "_pipeline_kind"}
 
@@ -106,6 +106,31 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(ROOT, p)), p)
 
 
+
+class DmCardTests(unittest.TestCase):
+    def test_card_is_six_short_lines(self):
+        t = H["_dm_card"](1, 46, "13-10-2026 Judgement Reading", "Legal Reasoning - Law of Crime", "480p",
+                     "OG Batch Clat27 (Live classes)", 0, 0)
+        self.assertEqual(t.split("\n"), [
+            "<b>⬇️ Downloading 1 of 46</b>",
+            "<blockquote>13-10-2026 Judgement Reading</blockquote>",
+            "📂 Legal Reasoning - Law of Crime",
+            "🎞 480p · OG Batch Clat27 (Live classes)",
+            "",
+            "<code>░░░░░░░░░░░░</code> 2%  ·  ✅ 0  ❌ 0",
+            "<i>/stop to stop</i>"])
+
+    def test_card_escapes_and_skips_missing_topic(self):
+        t = H["_dm_card"](46, 46, "A <b> & B", None, "720p", "X", 44, 2)
+        self.assertIn("A &lt;b&gt; &amp; B", t)
+        self.assertNotIn("📂", t)
+        self.assertIn("████████████</code> 100%  ·  ✅ 44  ❌ 2", t)
+
+    def test_done_message(self):
+        self.assertEqual(H["_dm_done"]("OG", 46, 44, 2, 8).split("\n"), [
+            "<b>✅ Batch done: 44 of 46</b>", "<blockquote>OG</blockquote>",
+            "✅ 44 uploaded  ·  ❌ 2 failed", "📂 8 topics in the channel"])
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -138,4 +163,3 @@ class PipelineKindTests(unittest.TestCase):
         self.assertIsNone(k("https://x/v.m3u8", mpd="https://x/a.mpd", keys_string="--key a:b"))
         self.assertIsNone(k("https://x/v.m3u8", appx_flags=(False, True)))
         self.assertIsNone(k("https://cwmediabkt99.x/a.pdf"))
-

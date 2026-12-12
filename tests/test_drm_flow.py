@@ -136,7 +136,9 @@ class _Bot:
         self.kind = kind
 
     async def send_message(self, chat_id, text, **k):
-        if "📂" in text:
+        if chat_id == 5:  # the user's own DM with the bot
+            EV.append(("dm", text))
+        elif "📂" in text:
             EV.append(("header", text))
         return _Msg(chat_id, text)
 
@@ -231,6 +233,18 @@ class DrmFlowTests(unittest.TestCase):
         self.assertEqual(len(ups), 4)
         self.assertEqual([e[1] for e in EV if e[0] == "header"],
                          ["<b>📂 Legal Reasoning - Law of Crime</b>", "<b>📂 Legal Reasoning - Law of Tort</b>"])
+
+    def test_dm_messages_are_short_cards(self):
+        self.run_txt("SUPERGROUP")
+        dms = [e[1] for e in EV if e[0] == "dm"]
+        self.assertTrue(dms[0].startswith("<b>🚀 Batch started: 4 files</b>"), dms[0])
+        self.assertTrue(dms[-1].startswith("<b>✅ Batch done: 4 of 4</b>"), dms[-1])
+        self.assertIn("❌ 0 failed", dms[-1])
+        cards = [e[1] for e in EV if e[0] == "reply" and "Downloading" in e[1]]
+        self.assertTrue(cards and cards[0].startswith("<b>⬇️ Downloading 1 of 4</b>"), cards)
+        for text in dms + [e[1] for e in EV if e[0] == "reply"]:
+            for gone in ("Api Link", "Bot Made By", "𝐂𝐫𝐞𝐝𝐢𝐭", "Original Link"):
+                self.assertNotIn(gone, text)
 
     def test_uploads_stay_in_order_while_next_file_downloads(self):
         self.run_txt("SUPERGROUP")

@@ -380,6 +380,40 @@ def _stage_for_upload(path, idx):
     return folder, dest
 
 
+def _dm_bar(done, total, width=12):
+    total = max(int(total or 0), 1)
+    filled = max(0, min(width, round(width * done / total)))
+    return "█" * filled + "░" * (width - filled)
+
+
+def _dm_card(count, total, title, topic, quality, batch, ok, fail):
+    """Short DM progress card: file, topic, quality, batch, progress, pass/fail."""
+    e = lambda v: _html.escape(str(v or "")).strip()
+    pct = int(count * 100 / max(int(total or 0), 1))
+    lines = [f"<b>⬇️ Downloading {count} of {total}</b>", f"<blockquote>{e(title)}</blockquote>"]
+    if topic:
+        lines.append(f"📂 {e(topic)}")
+    lines.append(" · ".join(x for x in (f"🎞 {e(quality)}" if quality else "", e(batch)) if x))
+    lines.append("")
+    lines.append(f"<code>{_dm_bar(count, total)}</code> {pct}%  ·  ✅ {max(int(ok), 0)}  ❌ {int(fail)}")
+    lines.append("<i>/stop to stop</i>")
+    return "\n".join(lines)
+
+
+def _dm_started(batch, total):
+    return (f"<b>🚀 Batch started: {total} files</b>\n<blockquote>{_html.escape(str(batch or ''))}</blockquote>\n"
+            "Uploading to your set channel. I'll message you here when it's done.")
+
+
+def _dm_done(batch, total, ok, fail, topics=0):
+    lines = [f"<b>✅ Batch done: {max(int(ok), 0)} of {total}</b>",
+             f"<blockquote>{_html.escape(str(batch or ''))}</blockquote>",
+             f"✅ {max(int(ok), 0)} uploaded  ·  ❌ {int(fail)} failed"]
+    if topics:
+        lines.append(f"📂 {topics} topics in the channel")
+    return "\n".join(lines)
+
+
 def _msg_link(chat_id, username, msg_id):
     """t.me link to a message or forum topic; None for private chats."""
     if not msg_id:
@@ -707,14 +741,14 @@ async def drm_handler(bot: Client, m: Message):
         if m.document and raw_text == "1":
             batch_message = await bot.send_message(chat_id=channel_id, text=f"<blockquote><b>🎯Target Batch : {b_name}</b></blockquote>")
             if "/d" not in raw_text7:
-                await bot.send_message(chat_id=m.chat.id, text=f"<blockquote><b><i>🎯Target Batch : {b_name}</i></b></blockquote>\n\n🔄 Your Task is under processing, please check your Set Channel📱. Once your task is complete, I will inform you 📩")
+                await bot.send_message(chat_id=m.chat.id, text=_dm_started(b_name, len(links)))
                 await bot.pin_chat_message(channel_id, batch_message.id)
                 message_id = batch_message.id
                 pinning_message_id = message_id + 1
                 await bot.delete_messages(channel_id, pinning_message_id)
         else:
              if "/d" not in raw_text7:
-                await bot.send_message(chat_id=m.chat.id, text=f"<blockquote><b><i>🎯Target Batch : {b_name}</i></b></blockquote>\n\n🔄 Your Task is under processing, please check your Set Channel📱. Once your task is complete, I will inform you 📩")
+                await bot.send_message(chat_id=m.chat.id, text=_dm_started(b_name, len(links)))
     except Exception as e:
         await m.reply_text(f"**Fail Reason »**\n<blockquote><i>{e}</i></blockquote>\n\n✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}🌟`")
 
@@ -2071,23 +2105,7 @@ async def drm_handler(bot: Client, m: Message):
                                 retry_msg = await bot.send_message(channel_id, f'🔄 **Retrying {attempt}/3**\n**Name** =>> `{str(count).zfill(3)} {name1}`')
                                 await asyncio.sleep(2)
 
-                            remaining_links = len(links) - count
-                            progress = (count / len(links)) * 100
-                            Show1 = f"<blockquote>🚀𝐏𝐫𝐨𝐠𝐫𝐞𝐬𝐬 » {progress:.2f}%</blockquote>\n┃\n" \
-                                   f"┣🔗𝐈𝐧𝐝𝐞𝐱 » {count}/{len(links)}\n┃\n" \
-                                   f"╰━🖇️𝐑𝐞𝐦𝐚𝐢𝐧 » {remaining_links}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote><b>⚡Dᴏᴡɴʟᴏᴀᴅɪɴɢ Eɴᴄʀʏᴘᴛᴇᴅ Sᴛᴀʀᴛᴇᴅ...⏳</b></blockquote>\n┃\n" \
-                                   f'┣💃𝐂𝐫𝐞𝐝𝐢𝐭 » {CR}\n┃\n' \
-                                   f"╰━📚𝐁𝐚𝐭𝐜𝐡 » {b_name}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote>📚𝐓𝐢𝐭𝐥𝐞 » {namef}</blockquote>\n┃\n" \
-                                   f"┣🍁𝐐𝐮𝐚𝐥𝐢𝐭𝐲 » {quality}\n┃\n" \
-                                   f'┣━🔗𝐋𝐢𝐧𝐤 » <a href="{link0}">**Original Link**</a>\n┃\n' \
-                                   f'╰━━🖇️𝐔𝐫𝐥 » <a href="{url}">**Api Link**</a>\n' \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"🛑**Send** /stop **to stop process**\n┃\n" \
-                                   f"╰━✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}"
+                            Show1 = _dm_card(count, len(links), namef, cur_topic, quality, b_name, count - 1 - failed_count, failed_count)
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
@@ -2182,23 +2200,7 @@ async def drm_handler(bot: Client, m: Message):
                                 retry_msg = await bot.send_message(channel_id, f'🔄 **Retrying {attempt}/3**\n**Name** =>> `{str(count).zfill(3)} {name1}`')
                                 await asyncio.sleep(2)
 
-                            remaining_links = len(links) - count
-                            progress = (count / len(links)) * 100
-                            Show1 = f"<blockquote>🚀𝐏𝐫𝐨𝐠𝐫𝐞𝐬𝐬 » {progress:.2f}%</blockquote>\n┃\n" \
-                                   f"┣🔗𝐈𝐧𝐝𝐞𝐱 » {count}/{len(links)}\n┃\n" \
-                                   f"╰━🖇️𝐑𝐞𝐦𝐚𝐢𝐧 » {remaining_links}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote><b>⚡Dᴏᴡɴʟᴏᴀᴅɪɴɢ Eɴᴄʀʏᴘᴛᴇᴅ Sᴛᴀʀᴛᴇᴅ...⏳</b></blockquote>\n┃\n" \
-                                   f'┣💃𝐂𝐫𝐞𝐝𝐢𝐭 » {CR}\n┃\n' \
-                                   f"╰━📚𝐁𝐚𝐭𝐜𝐡 » {b_name}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote>📚𝐓𝐢𝐭𝐥𝐞 » {namef}</blockquote>\n┃\n" \
-                                   f"┣🍁𝐐𝐮𝐚𝐥𝐢𝐭𝐲 » {quality}\n┃\n" \
-                                   f'┣━🔗𝐋𝐢𝐧𝐤 » <a href="{link0}">**Original Link**</a>\n┃\n' \
-                                   f'╰━━🖇️𝐔𝐫𝐥 » <a href="{url}">**Api Link**</a>\n' \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"🛑**Send** /stop **to stop process**\n┃\n" \
-                                   f"╰━✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}"
+                            Show1 = _dm_card(count, len(links), namef, cur_topic, quality, b_name, count - 1 - failed_count, failed_count)
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
@@ -2296,23 +2298,7 @@ async def drm_handler(bot: Client, m: Message):
                                 retry_msg = await bot.send_message(channel_id, f'🔄 **Retrying {attempt}/3**\n**Name** =>> `{str(count).zfill(3)} {name1}`')
                                 await asyncio.sleep(2)
 
-                            remaining_links = len(links) - count
-                            progress = (count / len(links)) * 100
-                            Show1 = f"<blockquote>🚀𝐏𝐫𝐨𝐠𝐫𝐞𝐬𝐬 » {progress:.2f}%</blockquote>\n┃\n" \
-                                   f"┣🔗𝐈𝐧𝐝𝐞𝐱 » {count}/{len(links)}\n┃\n" \
-                                   f"╰━🖇️𝐑𝐞𝐦𝐚𝐢𝐧 » {remaining_links}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote><b>⚡Dᴏᴡɴʟᴏᴀᴅɪɴɢ Eɴᴄʀʏᴘᴛᴇᴅ Sᴛᴀʀᴛᴇᴅ...⏳</b></blockquote>\n┃\n" \
-                                   f'┣💃𝐂𝐫𝐞𝐝𝐢𝐭 » {CR}\n┃\n' \
-                                   f"╰━📚𝐁𝐚𝐭𝐜𝐡 » {b_name}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote>📚𝐓𝐢𝐭𝐥𝐞 » {namef}</blockquote>\n┃\n" \
-                                   f"┣🍁𝐐𝐮𝐚𝐥𝐢𝐭𝐲 » {quality}\n┃\n" \
-                                   f'┣━🔗𝐋𝐢𝐧𝐤 » <a href="{link0}">**Original Link**</a>\n┃\n' \
-                                   f'╰━━🖇️𝐔𝐫𝐥 » <a href="{url}">**Api Link**</a>\n' \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"🛑**Send** /stop **to stop process**\n┃\n" \
-                                   f"╰━✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}"
+                            Show1 = _dm_card(count, len(links), namef, cur_topic, quality, b_name, count - 1 - failed_count, failed_count)
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>" 
                             
                             time_since_last_msg = time.time() - last_msg_time
@@ -2411,23 +2397,7 @@ async def drm_handler(bot: Client, m: Message):
                                 retry_msg = await bot.send_message(channel_id, f'🔄 **Retrying {attempt}/3**\n**Name** =>> `{str(count).zfill(3)} {name1}`')
                                 await asyncio.sleep(2)
 
-                            remaining_links = len(links) - count
-                            progress = (count / len(links)) * 100
-                            Show1 = f"<blockquote>🚀𝐏𝐫𝐨𝐠𝐫𝐞𝐬𝐬 » {progress:.2f}%</blockquote>\n┃\n" \
-                                   f"┣🔗𝐈𝐧𝐝𝐞𝐱 » {count}/{len(links)}\n┃\n" \
-                                   f"╰━🖇️𝐑𝐞𝐦𝐚𝐢𝐧 » {remaining_links}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote><b>⚡Dᴏᴡɴʟᴏᴀᴅɪɴɢ Sᴛᴀʀᴛᴇᴅ...⏳</b></blockquote>\n┃\n" \
-                                   f'┣💃𝐂𝐫𝐞𝐝𝐢𝐭 » {CR}\n┃\n' \
-                                   f"╰━📚𝐁𝐚𝐭𝐜𝐡 » {b_name}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote>📚𝐓𝐢𝐭𝐥𝐞 » {namef}</blockquote>\n┃\n" \
-                                   f"┣🍁𝐐𝐮𝐚𝐥𝐢𝐭𝐲 » {quality}\n┃\n" \
-                                   f'┣━🔗𝐋𝐢𝐧𝐤 » <a href="{link0}">**Original Link**</a>\n┃\n' \
-                                   f'╰━━🖇️𝐔𝐫𝐥 » <a href="{url}">**Api Link**</a>\n' \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"🛑**Send** /stop **to stop process**\n┃\n" \
-                                   f"╰━✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}"
+                            Show1 = _dm_card(count, len(links), namef, cur_topic, quality, b_name, count - 1 - failed_count, failed_count)
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
                             prog = await bot.send_message(channel_id, Show, disable_web_page_preview=True)
                             prog1 = await m.reply_text(Show1, disable_web_page_preview=True)
@@ -2511,23 +2481,7 @@ async def drm_handler(bot: Client, m: Message):
                                 retry_msg = await bot.send_message(channel_id, f'🔄 **Retrying {attempt}/3**\n**Name** =>> `{str(count).zfill(3)} {name1}`')
                                 await asyncio.sleep(2)
 
-                            remaining_links = len(links) - count
-                            progress = (count / len(links)) * 100
-                            Show1 = f"<blockquote>🚀𝐏𝐫𝐨𝐠𝐫𝐞𝐬𝐬 » {progress:.2f}%</blockquote>\n┃\n" \
-                                   f"┣🔗𝐈𝐧𝐝𝐞𝐱 » {count}/{len(links)}\n┃\n" \
-                                   f"╰━🖇️𝐑𝐞𝐦𝐚𝐢𝐧 » {remaining_links}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote><b>⚡Dᴏᴡɴʟᴏᴀᴅɪɴɢ Sᴛᴀʀᴛᴇᴅ...⏳</b></blockquote>\n┃\n" \
-                                   f'┣💃𝐂𝐫𝐞𝐝𝐢𝐭 » {CR}\n┃\n' \
-                                   f"╰━📚𝐁𝐚𝐭𝐜𝐡 » {b_name}\n" \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"<blockquote>📚𝐓𝐢𝐭𝐥𝐞 » {namef}</blockquote>\n┃\n" \
-                                   f"┣🍁𝐐𝐮𝐚𝐥𝐢𝐭𝐲 » {quality}\n┃\n" \
-                                   f'┣━🔗𝐋𝐢𝐧𝐤 » <a href="{link0}">**Original Link**</a>\n┃\n' \
-                                   f'╰━━🖇️𝐔𝐫𝐥 » <a href="{url}">**Api Link**</a>\n' \
-                                   f"━━━━━━━━━━━━━━━━━━━━━━━━━\n" \
-                                   f"🛑**Send** /stop **to stop process**\n┃\n" \
-                                   f"╰━✦𝐁𝐨𝐭 𝐌𝐚𝐝𝐞 𝐁𝐲 ✦ {CREDIT}"
+                            Show1 = _dm_card(count, len(links), namef, cur_topic, quality, b_name, count - 1 - failed_count, failed_count)
                             Show = f"<i><b>Video Downloading</b></i>\n<blockquote><b>{str(count).zfill(3)}) {name1}</b></blockquote>"
                             
                             time_since_last_msg = time.time() - last_msg_time
@@ -2646,4 +2600,4 @@ async def drm_handler(bot: Client, m: Message):
                     await _post_topic_index(bot, channel_id, b_name, topic_index)
                 except Exception as e_idx:
                     print(f"⚠️ Topic index not sent: {e_idx}")
-            await bot.send_message(m.chat.id, f"<blockquote><b>✅ Your Task is completed, please check your Set Channel📱</b></blockquote>")
+            await bot.send_message(m.chat.id, _dm_done(b_name, len(links), success_count, failed_count, len(topic_index or [])))
